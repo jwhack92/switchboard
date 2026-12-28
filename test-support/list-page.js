@@ -84,7 +84,11 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
   }
 
   const make = (parent, id) => { const el = document.createElement('div'); el.id = id; parent.append(el); return el; };
-  const list = make(make(document.body, 'sidebar'), 'sidebar-content');
+  const sidebar = make(document.body, 'sidebar');
+  const listSwitch = make(sidebar, 'list-view-switch');    // as in index.html
+  for (const [view, text] of [['active', 'Active'], ['all', 'All']]) listSwitch.append(Object.assign(document.createElement('button'), { id: `list-switch-${view}`, text }));
+  for (const button of listSwitch.children) button.dataset.view = button.id.split('-').pop();
+  const list = make(sidebar, 'sidebar-content');
   document.getElementById = (id) => document.body.querySelector('#' + id);
   document.hidden = true;    // nothing slides
   document.getSelection = () => ({ isCollapsed: true });
@@ -117,7 +121,7 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
       nestWorktrees, worktreeName, repositoryOf, samePathKey, WORKTREE_PATH, devicePixelRatio: 1, ProjectStars: { has: () => false, first: (paths) => paths },
       ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [], shortLabels: (labels) => labels, rowWithFolder: (session, label) => withFolder(context.buildSessionItem(session), label) },
       FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat: nothing, foldAll: nothing },
-      buildCountLine: block, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing, branchText: () => '' },
+      paintCountLine: nothing, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing, branchText: () => '' },
       morphdom: (from, to, { onBeforeElUpdated }) => {
         for (const el of to.querySelectorAll('.project-header, .worktree-header, .sessions-more-toggle')) {
           const was = el.id && document.getElementById(el.id);

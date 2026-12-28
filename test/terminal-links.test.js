@@ -172,7 +172,7 @@ test('an answer that arrives after the context changed is dropped', async t => {
   await new Promise(resolve => setImmediate(resolve));
   s.session.sessionId = 'other';
   finish([{ filePath: '/work/notes.md' }]);
-  assert.deepEqual(await pending, []);
+  assert.equal(await pending, undefined, 'not known, which is another thing than none');
 
   const handler = createLinkHandler(s.dependencies);
   t.after(() => handler.dispose());
@@ -241,12 +241,12 @@ test('late validation cannot link replaced output or revive a disposed provider'
   await new Promise(resolve => setImmediate(resolve));
   await s.write('\r\x1b[2K/work/changed.txt');
   finish([{ filePath: '/work/notes.md' }]);
-  assert.deepEqual(await pending, []);
+  assert.equal(await pending, undefined, 'not known, which is another thing than none');
   const closing = s.links(1, provider);
   await new Promise(resolve => setImmediate(resolve));
   provider.dispose();
   finish([{ filePath: '/work/changed.txt' }]);
-  assert.deepEqual(await closing, []);
+  assert.equal(await closing, undefined);
 });
 
 test('OSC file links share the resolved hover target with clicks and web links stay external', async () => {

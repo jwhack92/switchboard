@@ -81,7 +81,7 @@
     Object.assign(data.signals[id], { busy: true, busySinceMs: nowMs - minutes * MIN }, extra);
   }
 
-  const TWELVE_COUNTED = '1 needs you · 3 working · 2 finished';
+  const TWELVE_COUNTED = '1 needs you';
 
   function twelve(nowMs) {
     const data = emptyData();
@@ -269,7 +269,7 @@
         // The parent folder makes room for the project's own name.
         { ...visible('.project-parent', { equals: 0 }), at: [185] },
         { ...visible('.project-parent', { min: 1 }), at: [340, 444] },
-        px('#sidebar-countline', 'height', 28),
+        px('#sidebar-countline', 'height', 24),
         // Two lines above the list: the tabs, and the search with the two menus.
         { check: 'metric', name: 'topBlockPx', max: 72 },
         { check: 'px', selector: '#sidebar-tabs', prop: 'height', max: 30 },
@@ -430,7 +430,7 @@
         return data;
       },
       expect: [
-        text('#sidebar-countline', '2 working'),
+        text('#sidebar-countline', ''),
         count('#si-w[data-state="running"] .session-pill.workflow', 1),
         text('#si-w .session-pill.workflow .pill-text', '11 of 12 agents'),
         count('#si-r[data-state="running"]', 1),
@@ -463,7 +463,7 @@
         return data;
       },
       expect: [
-        text('#sidebar-countline', '1 needs you · 2 working'),
+        text('#sidebar-countline', '1 needs you'),
         ...[['running', 1], ['running', 2], ['attention', 3], ['idle', 4]].map(([state, n]) => count(`#si-${sid(n)}[data-state="${state}"]`, 1)),
         text(`#si-${sid(1)} .session-pill.agents .pill-text`, '2 agents'),
         // One sign in a row, and a shell is none.

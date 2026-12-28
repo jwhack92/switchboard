@@ -8,8 +8,6 @@
 // functions use nothing from a later file.
 
 const sidebarList = document.getElementById('sidebar-content');
-/** The count line. With the two buttons in it (active-top.js) it is higher. */
-const countLinePx = () => (sidebarList.classList.contains('has-switch') ? 28 : 22);
 const JUMPED_MS = 1200;
 const FOLDER_UNDER_PX = 300;    // so narrow a sidebar has the name of the folder under that of the session (list-views.css)
 const UNDER_NAME_PX = 12;
@@ -127,9 +125,9 @@ function alarmItems(rows = ALARM_ROWS, kindOf = (row) => row.dataset.state) {
   return items;
 }
 
-/** The part of the list that can be seen: the count line lies over its top. */
+/** The part of the list that can be seen. */
 function listView() {
-  return { top: sidebarList.scrollTop + countLinePx(), bottom: sidebarList.scrollTop + sidebarList.clientHeight };
+  return { top: sidebarList.scrollTop, bottom: sidebarList.scrollTop + sidebarList.clientHeight };
 }
 
 function updateEdgeChips() {
@@ -218,7 +216,7 @@ function fitRows({ hold = false } = {}) {
       if (isNarrow && el.classList.contains('names-folder')) underPx += UNDER_NAME_PX;
     }
   }
-  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight - (cardsPx && cardsPx + CARDS_EDGES_PX) - underPx, rows, headers, foldsPx, countLinePx: countLinePx() }) + 'px';
+  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight - (cardsPx && cardsPx + CARDS_EDGES_PX) - underPx, rows, headers, foldsPx }) + 'px';
   if (sidebarList.style.getPropertyValue('--row-h') === px) return;
   if (hold) SidebarMotion.owe();
   else sidebarList.style.setProperty('--row-h', px);
@@ -251,12 +249,18 @@ for (const type of ['click', 'dblclick']) {
 }
 
 // Bound once on the list: its content is patched on every render.
-const JUMP = '.edge-chip, #sidebar-countline button[data-part]';
+const JUMP = '.edge-chip, #sidebar-countline button';
 const GAPS = '#sidebar-content, #active-top, .active-cards, .card-group, .group-cards, #pinned-top, .pinned-lines, #others-fold, .others-list, .folder-group, .folder-group-folders, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .older-here, .slug-group, .slug-group-sessions, .slug-group-older';
 // The keyboard stays where it is, also after a click where no row is or on Active and All. Those clicks still end the typing of a name.
-sidebarList.addEventListener('mousedown', (e) => {
+const keepKeyboard = (e) => {
   if (e.target.closest(JUMP) || ((e.target.matches(GAPS) || e.target.closest('.list-switch')) && !document.activeElement?.matches('.session-rename-input'))) e.preventDefault();
-});
+};
+// Beside the gear and beside the search (index.html).
+const countLine = document.getElementById('sidebar-countline');
+for (const el of [sidebarList, countLine, document.getElementById('list-view-switch')]) el?.addEventListener('mousedown', keepKeyboard);
+countLine?.addEventListener('click', (e) => { const target = e.target.closest(JUMP); if (target) jumpToAlarm(target.dataset.part); });
+// The Tab key can bring one into view for which there is no room: then the first ones come back.
+countLine?.addEventListener('focusout', () => { countLine.scrollTop = 0; });
 sidebarList.addEventListener('click', (e) => {
   const target = e.target.closest(JUMP);
   if (target) jumpToAlarm(target.dataset.kind || target.dataset.part, target.dataset.edge);

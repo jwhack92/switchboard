@@ -139,9 +139,9 @@ test('what is opened in place lowers no row of the list', () => {
     let px = null;
     const fold = page.list.querySelector('.older-fold-head');
     if (fold) fold.offsetHeight = 0;
-    Object.assign(page.list, { clientHeight: 22 + 2 * 25 + 4 * 30, style: { getPropertyValue: () => '', setProperty: (_name, value) => { px = value; } } });
+    Object.assign(page.list, { clientHeight: 2 * 25 + 4 * 30, style: { getPropertyValue: () => '', setProperty: (_name, value) => { px = value; } } });
     load(cut('public/sidebar-layout.js', 'function fitRows(', '/**\n * After every render'), {
-      file: 'public/sidebar-layout.js', globals: { window: {}, FOLDER_UNDER_PX: 300, UNDER_NAME_PX: 12, countLinePx: () => 22, sidebarList: page.list, SidebarModel, SidebarMotion: page.context.SidebarMotion },
+      file: 'public/sidebar-layout.js', globals: { window: {}, FOLDER_UNDER_PX: 300, UNDER_NAME_PX: 12, sidebarList: page.list, SidebarModel, SidebarMotion: page.context.SidebarMotion },
     }).fitRows();
     return px;
   };

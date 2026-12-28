@@ -3,32 +3,52 @@
    Loaded after list-views.css. Every height in a box is counted in active-model.js
    (FRAME_PX and those after it), and set from there: none goes by itself with what stands in it. */
 
+/* ---- How many call for the user, beside the gear ----
+   It has the room that the tabs leave, so none of them moves when a number comes or goes. */
+#count-place { flex: 1 0 40px; min-width: 0; margin-inline: 6px 4px; container: count-place / inline-size; }
+#sidebar-countline { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 12px; height: 24px; overflow: hidden; font-size: 12px; line-height: 24px; white-space: nowrap; }    /* what has no room is in the next line, which is not seen */
+#sidebar-countline[hidden], #list-view-switch[hidden] { display: none; }
+#sidebar-countline button { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; line-height: inherit; cursor: pointer; }
+#sidebar-countline button:hover { text-decoration: underline; }
+#sidebar-countline button:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; border-radius: 4px; }
+#sidebar-countline [data-part="attention"], #sidebar-countline [data-part="shared"] { color: var(--c-waiting-77); }
+#sidebar-countline [data-part="yours"] { color: color-mix(in srgb, var(--c-waiting-77c) 84%, var(--c-text-100)); }
+#sidebar-countline [data-part="error"] { color: var(--c-failed-73); }
+@container count-place (max-width: 108px) {
+  #sidebar-countline .count-words { display: none; }
+  #sidebar-countline [data-part="attention"]::before { content: '\25C6\00A0'; }
+  #sidebar-countline [data-part="error"]::before { content: '\25B2\00A0'; }
+  #sidebar-countline [data-part="shared"] { display: none; }
+  #sidebar-countline [data-part="yours"]::before { content: 'You\00A0'; }
+}
+
 /* ---- Active and All, and the kinds of the Notes page ---- */
-#sidebar { --switch-w: 96px; }    /* "Message all sessions" has its chip before them (message-all-view.css) */
-#sidebar-content.has-switch { --count-h: 28px; }
-#sidebar-countline.has-switch { display: flex; align-items: center; gap: 8px; }
-.count-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .list-switch {
   display: flex;
   flex-shrink: 0;
   box-sizing: border-box;
-  width: var(--switch-w);
-  height: 24px;
+  width: 96px;
+  height: 26px;    /* as the buttons beside it */
   padding: 1px;
   border: 1px solid rgb(var(--c-veil) / 0.12);
   border-radius: 6px;
   background: rgb(var(--c-veil) / 0.04);
 }
-:is(#sidebar-countline .list-switch, #note-kinds.list-switch) button {
+.list-switch button {
   flex: 1 1 auto;
   padding: 0;
+  border: 0;
   border-radius: 4px;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
   color: var(--c-quiet-78c);
   font-size: 12px;
-  line-height: 20px;
+  line-height: 22px;
 }
-:is(#sidebar-countline .list-switch, #note-kinds.list-switch) button:hover { background: rgb(var(--c-veil) / 0.1); text-decoration: none; }
-:is(#sidebar-countline .list-switch, #note-kinds.list-switch) button[aria-pressed="true"] { background: rgb(var(--c-accent-tint2) / 0.24); color: var(--c-text-89c); font-weight: 600; }
+.list-switch button:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
+.list-switch button:hover { background: rgb(var(--c-veil) / 0.1); text-decoration: none; }
+.list-switch button[aria-pressed="true"] { background: rgb(var(--c-accent-tint2) / 0.24); color: var(--c-text-89c); font-weight: 600; }
 
 .active-cards { padding: 2px 0; }
 .has-cards .active-cards { padding-top: 6px; }
@@ -88,8 +108,7 @@
 /* The color of the project is seen around each card: --over it and under the last, --apart at its sides. --pad: from the edge of a card to its words. */
 #sidebar-content .active-cards { --over: 5px; --apart: 5px; --pad: 10px; --gap: 7px; }
 #sidebar-content .active-cards[data-size="two"] { --over: 3px; --gap: 6px; }
-#sidebar-content.has-cards, #sidebar-content.has-cards #sidebar-countline { background: var(--c-cards-ground); }
-#sidebar-content.has-cards #sidebar-countline { box-shadow: 0 -1px 0 var(--c-cards-ground); }
+#sidebar-content.has-cards { background: var(--c-cards-ground); }
 .active-cards:is([data-size="large"], [data-size="two"]) .card-group { margin: 0 8px var(--gap); padding-bottom: var(--over); border: 1px solid color-mix(in srgb, var(--project) 45%, var(--c-cards-card)); border-radius: 8px; background: color-mix(in srgb, var(--band) 38%, var(--c-cards-ground)); }
 .active-cards:is([data-size="large"], [data-size="two"]) .top-head { height: 27px; padding: 0 6px 0 16px; border-radius: 7px 7px 0 0; background: var(--band); color: var(--c-cards-text); font-size: 13px; font-weight: 700; }
 .active-cards:is([data-size="large"], [data-size="two"]) .top-head :is(.project-new-btn, .project-more-btn) { width: 24px; height: 22px; color: inherit; }
@@ -299,7 +318,6 @@
   .active-cards:is([data-size="large"], [data-size="two"]) .card-group { margin-inline: 4px; }
   .active-cards:is([data-size="large"], [data-size="two"]) .top-head { padding: 0 2px 0 10px; }
   .flow-tokens, .is-line .flow-bar { display: none; }
-  .list-switch, #message-all-slot { --switch-w: 72px; }
 }
 
 /* ---- The pinned ones, and the line of all others ---- */
@@ -310,7 +328,7 @@
 #pinned-top { padding-top: 2px; }
 .others-head {
   position: sticky;    /* it can be closed again from anywhere in it */
-  top: var(--count-h, 22px);
+  top: 0;
   z-index: 3;    /* over the head of the Older fold, which stops below it */
   display: flex;
   align-items: center;
@@ -331,8 +349,8 @@
 .others-head.collapsed .arrow { transform: rotate(-90deg); }
 .others-task { flex-shrink: 0; margin-left: auto; font-weight: 500; }
 .others-task.failed { color: var(--c-failed-73); }
-.others-list .older-fold-head { top: calc(var(--count-h, 22px) + 28px); }
-#others-fold { scroll-margin-top: var(--count-h, 22px); }
+.others-list .older-fold-head { top: 28px; }
+#others-fold { scroll-margin-top: 0; }
 
 /* The colors of the projects go. The header has a line under it, and what is filled the color of the system. */
 @media (forced-colors: active) {
@@ -345,5 +363,12 @@
   .card-flow .flow-name:focus-visible::after { outline-color: Highlight; }
   .card-meter, .flow-bar { outline: 1px solid; }
   .flow-fill, .card-context .card-fill.card-fill { background: Highlight; }
-  :is(#sidebar-countline .list-switch, #note-kinds.list-switch) button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .list-switch button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+
+/* In a narrow list the two buttons have a line of their own under the search. */
+@container sidebar (max-width: 300px) {
+  #sidebar-tools { flex-wrap: wrap; row-gap: 4px; }
+  #sidebar-tools > #list-view-switch { order: 1; width: 100%; }
+}
+@container sidebar (max-width: 240px) { #count-place { flex-basis: 0; margin: 0; } }    /* the gear and the arrow stay in view */

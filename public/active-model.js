@@ -23,7 +23,7 @@
   const TWO_PX = 46;         // a card of two lines
   const BARE_PX = 28;        // the same without anything for the second one
   const WORDS_MOST = 20;     // more than that are lines however high the window is
-  const ELSE_PX = 65;        // what the count line and the line of all others take, with their edges
+  const ELSE_PX = 37;        // what the line of all others takes, with the edges
   const PINNED_COUNTED = 4;  // more of them do not make the cards small: the list scrolls
   const FLOWS_MOST = 6;
   const SAYS_MOST = 3;
@@ -106,11 +106,13 @@
         if (cards[i].asks && !card.asks) { card.asks = true; if (over()) card.asks = false; }
       });
       // A second line that was only held goes. What it frees is for its own card, which has a line for now or next
-      // in its place: that one is a little higher, so each card takes a few pixels more.
-      const spare = room - frame - sum(all.map(cardPx));
+      // in its place: the first of these two is a little higher, so its card takes a few pixels more.
+      let spare = room - frame - sum(all.map(cardPx));
       all.forEach((card, i) => {
         const own = Math.min(card.lines, cards[i].lines || 0);
-        const part = card.lines > own && (i + 1) * (ROW_PX + ROWS_PX - LINE_PX) <= spare && ['now', 'next'].find((one) => cards[i][one] && !card[one]);
+        const morePx = ROW_PX - LINE_PX + (card.now || card.next ? 0 : ROWS_PX);
+        spare -= morePx;    // also when this card needs none of it: what the others show does not go by that
+        const part = card.lines > own && (!morePx || spare >= 0) && ['now', 'next'].find((one) => cards[i][one] && !card[one]);
         card.lines = own;
         if (part) card[part] = true;
       });

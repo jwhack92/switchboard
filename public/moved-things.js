@@ -42,7 +42,7 @@
     { id: 'message-history', names: ['Export', 'Bookmarks'], place: 'over the message history', now: 'Behind … over it. Bookmarks is a button again once there is one', also: 'markdown save transcript' },
     { id: 'tokens', names: ['Count again', 'Turn off'], place: 'over the tokens in Stats', now: 'Behind … over them', also: 'rebuild usage disable', show: 'stats' },
     { id: 'settings-groups', names: ['Claude', 'Folders and shell', 'From other programs', 'Another computer', 'Updates and log', 'Context handoff'], place: 'among the groups of the settings', now: 'New sessions, List and folders, Notifications, Keys, Updates and data, and Handoff. The old names find them in Find a setting', also: 'preferences options export import shell', show: 'settings' },
-    { id: 'totals', names: ['Number of sessions and folders'], place: 'in the status bar', now: 'Rest the pointer on the line over the list that counts the sessions', also: 'total count how many' },
+    { id: 'totals', names: ['Number of sessions and folders'], place: 'in the status bar', now: 'Rest the pointer on Sessions, the first of the tabs over the list', also: 'total count how many' },
     { id: 'start-unsent', names: ['Put at the prompt'], place: 'in the field for a new session', now: 'Start without sending, at the same place', also: 'unsent' },
     { id: 'scratch', names: ['New Scratch session'], place: 'over the list of sessions', now: 'The same +, called New session without a project', also: 'temporary plus' },
     { id: 'group-apart', names: ['Dissolve the group'], place: 'in the menu of a group of folders', now: 'Take the group apart, in the same menu', also: 'ungroup remove' },

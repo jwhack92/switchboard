@@ -158,7 +158,8 @@
   // An xterm link provider for paths in the buffer. `resolve` is async, so the
   // line is re-read once it answers: output that has already been replaced must
   // not get a link pointing at what used to be there. `getContext` says what a
-  // relative name is resolved for; it is part of the cache key.
+  // relative name is resolved for; it is part of the cache key. The reply is undefined,
+  // and not empty, when the text changed meanwhile.
   function createFileLinkProvider(terminal, { getSession, resolve, openFile, getContext = () => null, chooseFile = () => {},
     showTooltip = () => {}, hideTooltip = () => {} }) {
     const cache = new Map();
@@ -241,12 +242,12 @@
         let replied = false;
         await asked[0];
         if (groups[0].length && groups[1].length && !await Promise.race([all.then(() => true), pause(SLOW_MS)])) {
-          callback(unchanged() ? linksFor(targets) : []);
+          callback(unchanged() ? linksFor(targets) : undefined);
           replied = true;
         }
         await all;
         if (replied && request !== latest) return;
-        callback(unchanged() ? linksFor(targets) : []);
+        callback(unchanged() ? linksFor(targets) : undefined);
       },
     };
   }

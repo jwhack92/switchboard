@@ -64,11 +64,12 @@ const WRONG = `(async () => {
     same(id.slice(0, 4) + ' agents', JSON.stringify(sessionSignals.get(id)?.work ?? null), JSON.stringify(signals[id]?.work ?? null));
   }
   const line = document.getElementById('sidebar-countline');
-  if (line) same('the count', line.textContent, SessionState.countLine(Object.keys(signals).map(stateOf).filter((st) => st.state)).text);
+  const counted = SessionState.countLine(Object.keys(signals).map(stateOf).filter((st) => st.state)), title = document.querySelector('.sidebar-tab[data-tab="sessions"]').title.split('\\n');
+  if (line) same('the count', [...line.children].filter((el) => !['yours', 'shared'].includes(el.dataset.part)).map((el) => el.textContent).join(), counted.parts.filter((part) => SessionState.isAlarm(part.key)).map((part) => part.text).join());
   const asking = Object.values(signals).filter((entry) => SessionState.callsUser(entry, nowMs)).length;
   const button = document.getElementById('waiting-count-btn');
   same('the number that need you', button.hidden ? 0 : Number(/\\d+/.exec(button.textContent)?.[0]), asking);
-  if (line) same('the number that run', Number(/(\\d+) running/.exec(line.title)?.[1] || 0), active.length);
+  if (line) same('the number that run', Number(/(\\d+) running/.exec(title.at(-1))?.[1] || 0), active.length);
   if (activeSessionId && document.getElementById('terminal-header').style.display !== 'none') {
     same('the header', document.getElementById('terminal-header-status').textContent, stops.includes(activeSessionId) ? 'Did not stop' : active.includes(activeSessionId) ? 'Running' : 'Stopped');
   }

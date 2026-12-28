@@ -1,6 +1,6 @@
 'use strict';
 
-// Part of late-comers.js: the status bar at every width from 700 to 1700 pixels, with everything that can
+// Part of late-comers.js: the status bar, which stands beside the list, at every width of its own from 700 to 1700 pixels, with everything that can
 // come into it. A name is there whole or not at all, nothing lies on something else, and what is gone went
 // for want of room, the least important first (public/bar-notices.css, bar-room.js).
 
@@ -40,10 +40,12 @@ function room() {
   const box = (el) => { const { left, right, top, bottom } = el.getBoundingClientRect(); return { left, right, top, bottom, width: right - left }; };
   const holder = $('bar-can-wait');
 
-  function set({ line, waits, stops, speaks, awake, low, quotas, reads }) {
+  function set({ line, waits, stops, speaks, awake, low, quotas, reads, mail }) {
     clear();
     LINES[line]();
     $('status-bar-activity').textContent = reads ? 'Preparing the search (1240/5300)\u2026' : '';
+    show($('message-all-chip'), mail);
+    $('message-all-chip').textContent = '\u2709 2 waiting';
     show($('waiting-count-btn'), waits);
     $('waiting-count-btn').textContent = waits === 1 ? '1 needs you' : `${waits} need you`;
     $('status-bar-stop').replaceChildren(...(stops ? [stop] : []));
@@ -77,7 +79,7 @@ function room() {
     const parts = there.filter(({ at }) => at.bottom - at.top > 4 && at.right - at.left > 0.5);
     for (const { el, id, whole, at, text } of parts) {
       if (!text && ((widths[id] ? whole.width < widths[id] - 0.5 : el.scrollWidth > el.clientWidth + 1) || at.right - at.left < whole.width - 0.5 || at.bottom - at.top < whole.bottom - whole.top - 0.5)) found.push(`${id} is cut`);
-      if (at.left < -0.5 || at.right > innerWidth + 0.5) found.push(`${id} stands out of the window`);
+      if (at.left < -0.5 || at.right > box(bar).right + 0.5) found.push(`${id} stands out of the bar`);
     }
     // A button that is there in the page but was cut away altogether, other than those that may go.
     for (const one of there) if (!parts.includes(one) && !one.text && !CAN_WAIT.includes(one.id)) found.push(`${one.id} is not to be seen`);
@@ -96,16 +98,16 @@ function room() {
       if (free >= widths[gone[0]] + gap) found.push(`${gone[0]} is gone, with ${Math.round(free)} pixels free`);
     }
     if (here.length) for (const { el, id, text } of parts) if (text && !el.matches('.status-low, .status-note-text') && el.scrollWidth > el.clientWidth + 1) found.push(`the text \u201c${id.slice(0, 20)}\u201d is cut beside ${here.at(-1)}`);
-    // All that may go is gone, no word of the line is left, and what has to stay is wider than the window.
+    // All that may go is gone, no word of the line is left, and what has to stay is wider than the bar.
     const full = !here.length && !parts.some(({ el }) => el.matches('.bar-notice-text, .status-note-text, .start-set-line-text'));
     return { found, here, full };
   }
 
   const every = [];
   for (const line of Object.keys(LINES)) for (const waits of [0, 1, 12]) for (const quotas of [2, 4]) {
-    for (let more = 0; more < 16; more++) every.push({ line, waits, quotas, stops: !!(more & 1), speaks: !!(more & 2), awake: !!(more & 4), low: !!(more & 8), reads: every.length % 5 < 2 });
+    for (let more = 0; more < 16; more++) every.push({ line, waits, quotas, stops: !!(more & 1), speaks: !!(more & 2), awake: !!(more & 4), low: !!(more & 8), reads: every.length % 5 < 2, mail: every.length % 7 < 2 });
   }
-  const said = (how) => [how.line, how.waits && `${how.waits} waiting`, how.stops && 'Stop', how.speaks && 'the voice', how.awake && 'Kept awake', how.low && 'low memory', how.reads && 'the list is read', `${how.quotas} limits`].filter(Boolean).join(', ');
+  const said = (how) => [how.line, how.waits && `${how.waits} waiting`, how.mail && 'messages that wait', how.stops && 'Stop', how.speaks && 'the voice', how.awake && 'Kept awake', how.low && 'low memory', how.reads && 'the list is read', `${how.quotas} limits`].filter(Boolean).join(', ');
 
   const some = (part, parts) => every.filter((_, i) => i % parts === part % parts);
 
@@ -159,7 +161,10 @@ const ROOM_FOR_ALL = 960;
 const PARTS = 3;
 
 async function checkBarRoom({ page, picture }) {
-  const size = (width, scale = 1) => page.send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: scale, mobile: false });
+  let list = 0;    // what the list takes of the window
+  const size = (width, scale = 1) => page.send('Emulation.setDeviceMetricsOverride', { width: width + list, height: 700, deviceScaleFactor: scale, mobile: false });
+  await size(1700);
+  list = await page.eval(`Math.round(innerWidth - document.getElementById('status-bar').getBoundingClientRect().width)`);
   await size(1700);
   await page.eval(`(${room})()`);
   try {

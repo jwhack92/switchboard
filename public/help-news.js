@@ -28,7 +28,7 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '28 December 2026, 12:30', entries: [
-    { id: 'waits-for-you', group: 'sessions', text: 'See which resting sessions wait for you: a yellow You on the card, and how many of them above the list.', where: 'The Sessions list, Active, with Descriptions by Haiku on. A click on the number goes to the next one', also: 'turn step count idle time decide' },
+    { id: 'waits-for-you', group: 'sessions', text: 'See which resting sessions wait for you: a yellow You on the card, and how many of them beside the gear.', where: 'The Sessions list, Active, with Descriptions by Haiku on. A click on the number goes to the next one', also: 'turn step count idle time decide' },
   ] },
   { title: '27 December 2026, 23:30', entries: [
     { id: 'active-groups', group: 'sessions', text: 'See the sessions of one project together on top, under one header with + for a new one and the menu of the project.', where: 'The Sessions list, Active. Drag a header, or press the key on it, to move the whole project', key: 'list-move', also: 'group grouped box same folder headers cards order worktree' },
@@ -61,7 +61,7 @@ const HELP_NEWS = [
     { id: 'ask', group: 'search', text: 'Ask your notes a question: those that match come first, then a short reply with the lines it is from.', where: 'Ask, beside the search of the Notes. Which folder is asked is in Settings: Ask the knowledge base', key: 'ask', show: 'action:ask', also: 'wiki claude haiku documentation explain follow-up' },
   ] },
   { title: '24 December 2026, 21:00', entries: [
-    { id: 'list-view', group: 'sessions', text: 'See much more of what runs in Active, and find any other session in All: two buttons over the list switch.', where: 'Over the Sessions list. A search shows All by itself, and Esc goes back', key: 'list-view', also: 'detail mode workflow progress bar tokens agents cards compact' },
+    { id: 'list-view', group: 'sessions', text: 'See much more of what runs in Active, and find any other session in All: two buttons beside the search.', where: 'Beside the search of the Sessions list. A search shows All by itself, and Esc goes back', key: 'list-view', also: 'detail mode workflow progress bar tokens agents cards compact' },
   ] },
   { title: '24 December 2026, 03:00', entries: [
     { id: 'file-folder', group: 'files', text: 'Import from the folder you last exported to: the dialog for a file opens where the last one was, also after a restart.', where: 'Settings: Import from a file. Also in the saved prompts, and for the export of a message history', show: 'setting:sv-carry-export', also: 'directory downloads save open location remember' },

@@ -189,7 +189,7 @@
   }
 
   /**
-   * The count line: which need the user, which work, which wait with a next step for the user (their state is given as
+   * For the count beside the gear and the title of the Sessions tab: which need the user, which work, which wait with a next step for the user (their state is given as
    * 'yours', active-top.js), which are done. The others are said
    * where there is none of these, and in `all`, which names every state that has any.
    */

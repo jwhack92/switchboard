@@ -117,37 +117,12 @@
 
   const showsAll = () => isFiltered || isOthersOpen();
 
-  /** The two buttons, at the end of the line that counts. */
-  function addSwitch(line) {
-    line.classList.add('has-switch');
-    // Its words get an end in dots before the buttons do.
-    const words = make('span', 'count-words');
-    words.append(...line.childNodes);
-    line.append(words);
-    const group = make('div', 'list-switch', line);
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'What the list shows');
-    group.title = '';    // not the numbers behind the line
-    for (const [view, label, isPressed] of [['active', 'Active', !showsAll()], ['all', 'All', showsAll()]]) {
-      const button = make('button', '', group, label);
-      button.type = 'button';
-      button.id = `list-switch-${view}`;    // the keyboard stays on it when the list is drawn
-      button.dataset.view = view;
-      button.setAttribute('aria-pressed', String(isPressed));
-      if (view === 'all') button.setAttribute('aria-label', 'All sessions');
-    }
-  }
-
-  /** The line that counts, when a text came or a card was drawn after it: how many wait for the user goes by both. */
-  function paintCountLine() {
-    const words = document.getElementById('sidebar-countline')?.querySelector('.count-words');
-    if (!words || typeof buildCountLine !== 'function') return;
-    const line = buildCountLine();
-    if (line.textContent === words.textContent) return;
-    const held = words.contains(document.activeElement) ? document.activeElement.dataset.part : null;
-    words.replaceChildren(...line.childNodes);
-    words.parentElement.title = line.title;
-    if (held) words.querySelector(`button[data-part="${held}"]`)?.focus();
+  /** The two buttons beside the search, for the Sessions list alone. */
+  const listSwitch = document.getElementById('list-view-switch');
+  function paintSwitch() {
+    if (!listSwitch) return;
+    listSwitch.hidden = activeTab !== 'sessions' || !isOn();
+    for (const button of listSwitch.children) button.setAttribute('aria-pressed', String((button.dataset.view === 'all') === showsAll()));
   }
 
   /** open: All. The list is drawn right away, wherever the pointer is. */
@@ -184,8 +159,8 @@
     else searchInput.focus();
   }
 
-  document.getElementById('sidebar-content').addEventListener('click', (e) => {
-    const button = e.target.closest('.list-switch button');
+  listSwitch?.addEventListener('click', (e) => {
+    const button = e.target.closest('button');
     if (!button) return;
     const isAll = button.dataset.view === 'all';
     choose(isAll);
@@ -876,7 +851,7 @@
   document.addEventListener('visibilitychange', () => askAll());
 
   window.ActiveTop = {
-    isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, putProject, sayFound,
+    isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, paintSwitch, fit, drawn, screenChanged, tick, signalled, put, putProject, sayFound,
     dye, seen: readable,
     /**
      * For the line that counts: whether the card of this session says that it waits for the user. Not in All, nor with cards

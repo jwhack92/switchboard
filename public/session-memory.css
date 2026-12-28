@@ -13,7 +13,7 @@
   color: var(--c-waiting-84);
   white-space: nowrap;
 }
-@media (max-width: 1100px) {
+@container bar (max-width: 1100px) {
   .status-low { flex-shrink: 0; }
   .status-low-who { display: none; }
 }

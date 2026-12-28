@@ -87,14 +87,14 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
-  await check('the list says who works in one line, its names begin at one place, and nothing is said of what is off', async () => {
+  await check('who works is said by the rows and the title of the tab, the names begin at one place, and nothing is said of what is off', async () => {
     // The second session has only just begun: it is counted a moment after its terminal says so.
-    await page.waitFor('both to be counted', `/^2 running /.test(document.getElementById('sidebar-countline').title.split('\\n').at(-1))`);
+    await page.waitFor('both to be counted', `/^2 running /.test(document.querySelector('.sidebar-tab[data-tab="sessions"]').title.split('\\n').at(-1))`);
     const list = await page.eval(`(() => {
-      const line = document.getElementById('sidebar-countline'), names = [...document.querySelectorAll('#sidebar-content .session-item .session-summary')].filter((el) => el.checkVisibility());
-      return { line: line.textContent, totals: line.title.split('\\n').at(-1), lefts: new Set(names.map((el) => Math.round(el.getBoundingClientRect().left))).size, names: names.length };
+      const line = document.getElementById('sidebar-countline'), [, counts, totals] = document.querySelector('.sidebar-tab[data-tab="sessions"]').title.split('\\n'), names = [...document.querySelectorAll('#sidebar-content .session-item .session-summary')].filter((el) => el.checkVisibility());
+      return { line: line.textContent, counts, totals, lefts: new Set(names.map((el) => Math.round(el.getBoundingClientRect().left))).size, names: names.length };
     })()`);
-    if (!/^\d+ (idle|working|finished)/.test(list.line) || !/^2 running · \d+ sessions · \d+ folders?/.test(list.totals)) throw new Error(JSON.stringify(list));
+    if (list.line || !/^\d+ (idle|working|finished)/.test(list.counts) || !/^2 running · \d+ sessions · \d+ folders?/.test(list.totals)) throw new Error(JSON.stringify(list));
     same('where the names begin', [list.names, list.lefts], [2, 1]);
     const context = `document.querySelector('#si-${pay.id} .handoff-chip').checkVisibility()`;
     same('the context in the row, far from a handoff', await page.eval(context), false);
