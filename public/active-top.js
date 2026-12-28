@@ -204,10 +204,9 @@
   let isSettled = false;      // the places of those that did not come back after the start were given up
   let staysId = null;         // the card of one that is not active any more, but on screen
   let known = new Map();      // the projects of the list: key -> the one its folder has there
-  let inTrees = new Map();    // key -> the sessions in its worktrees
 
-  /** The project of a header. Where the list has only worktrees of it, their sessions are what "Archive all" is for. */
-  const projectOf = (path) => known.get(projectKey(path)) || { projectPath: repositoryOf(path), sessions: inTrees.get(projectKey(path)) || [] };
+  /** The project of a header. Where the list has only worktrees of it, "Archive all" is for the sessions under the header, onTop. */
+  const projectOf = (path, onTop = []) => known.get(projectKey(path)) || { projectPath: repositoryOf(path), sessions: onTop };
 
   function isActive(session) {
     // Its star is no reason: a pinned one that does not run has a line under the cards.
@@ -226,11 +225,10 @@
   function take(projects, { filtered, resort }) {
     staysId = null;
     isFiltered = filtered;
-    [known, inTrees] = [new Map(), new Map()];
+    known = new Map();
     for (const project of projects) {
       const key = projectKey(project.projectPath);
       if (key === samePathKey(project.projectPath)) known.set(key, project);
-      else inTrees.set(key, [...inTrees.get(key) || [], ...project.sessions]);
     }
     const [active, pinned] = [new Map(), new Map()];    // session -> the path of its folder
     for (const { projectPath, sessions } of projects) {
@@ -785,7 +783,8 @@
     paintFound();
     // Also one that is gone and waits for the pointer to leave.
     for (const group of shownCards()?.children || []) {
-      bindHeaderButtons(group.querySelector('.top-head'), projectOf(group.dataset.projectPath));
+      const onTop = cardsIn(group).map((item) => sessionMap.get(item.dataset.sessionId)).filter(Boolean);
+      bindHeaderButtons(group.querySelector('.top-head'), projectOf(group.dataset.projectPath, onTop), { onTop });
       paintCount(group);
     }
     for (const id of facts.keys()) if (!drawnIds.has(id)) facts.delete(id);
