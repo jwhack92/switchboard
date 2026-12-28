@@ -191,3 +191,22 @@ test('a look that may not write only reads the last words', async () => {
   await settle();
   assert.deepEqual([answer.words, answer.isWriting, h.asked.length], [[{ id: 'a', said: 'Said by a.' }], false, 0]);
 });
+
+test('of all windows with the overview together, few new texts are begun in ten minutes', async () => {
+  const h = setup();
+  const few = async (i) => { const answer = await h.texts.look({ folder: `/w/p${i}`, ids: ['a'], mayWrite: 'few' }); await settle(); return [answer.isWriting, answer.fullTillMs]; };
+  for (let i = 0; i < 4; i++) assert.deepEqual(await few(i), [true, 0]);
+  h.nowMs += MIN;
+  assert.deepEqual(await few(4), [true, NOW + 10 * MIN], 'it says with the last one that there are no more');
+  assert.deepEqual([await few(5), h.asked.length], [[false, NOW + 10 * MIN], 5]);
+  await h.look('/w/own', ['b']);
+  assert.equal(h.asked.length, 6, 'the page of one project is not held up');
+  h.nowMs = NOW + 10 * MIN;
+  assert.deepEqual([await few(5), h.asked.length], [[true, 0], 7]);
+});
+
+test('a text that fails counts among the few', async () => {
+  const h = setup({ answer: { error: 'failed' } });
+  for (let i = 0; i < 8; i++) { await h.texts.look({ folder: `/w/p${i}`, ids: ['a'], mayWrite: 'few' }); await settle(); }
+  assert.equal(h.asked.length, 5);
+});
