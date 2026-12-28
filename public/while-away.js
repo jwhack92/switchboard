@@ -354,11 +354,11 @@
       if (parts.files.disabled) return;
       ignoreHeldKey();
       parts.files.setAttribute('aria-busy', 'true');
-      const place = await window.api.sessionReviewPlace(row.sessionId, files.map((file) => file.path)).catch(() => null);
+      const place = await reviewPlaceOf(row.sessionId, files.map((file) => file.path));
       parts.files.removeAttribute('aria-busy');
       if (gone) return;
-      // Outside a project there is no Changes view: then the list of its files.
-      if (place && !place.error) reviewChanges({ ...place, sessionId: row.sessionId, paths: place.inside });
+      // In no repository there are no changes to show: then the list of its files.
+      if (!place.error) reviewChanges({ ...place, sessionId: row.sessionId, paths: place.inside });
       else openSessionFiles(row.sessionId);
     }
 

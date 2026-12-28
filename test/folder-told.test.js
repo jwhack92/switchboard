@@ -97,7 +97,7 @@ test('main tells of what changes a folder, and not of what only looks', async ()
   const ipcMain = { handle: (name, fn) => { handlers[name] = fn; } };
   const log = { warn() {}, error() {} };
   const event = { sender: { id: 1 } };
-  const projects = { attachedFolder: (_id, folder) => ({ path: folder }) };
+  const projects = { attachedFolder: (_id, folder) => ({ path: folder }), ...require('../test-support/held-checkout') };
   const toldOf = (_event, place, how) => sent.push([place, how?.wide === true]);
   const all = new Proxy({}, { get: () => async () => ({}) });
   require('../git-worktrees-ipc').registerGitWorktreesIpc({ ipcMain, log, projects, allFolders: () => [], projectName: String, allSessions: () => [], liveSessions: () => [], elsewhereIds: () => [], create: () => all, told: toldOf });

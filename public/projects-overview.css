@@ -1,0 +1,57 @@
+/* All projects on one page (projects-overview.js). Its bar, and the signs for what is open and how a session stands, are
+   those of the page of one project. Loaded after folder-page.css. */
+
+#overview-viewer { position: absolute; inset: 0; display: flex; background: var(--c-ground); color: var(--c-text-84b); font-size: 13px; color-scheme: var(--scheme); }
+.overview-title { display: flex; align-items: center; gap: 6px; }
+.overview-menu { min-width: 28px; height: 24px; border: 0; border-radius: 5px; padding: 0; background: none; color: var(--c-quiet-79); font: inherit; font-size: 16px; line-height: 16px; cursor: pointer; }
+.overview-menu:is(:hover, :focus-visible) { background: rgb(var(--c-veil) / 0.08); color: var(--c-text-92b); }
+
+.overview-body { flex: 1; min-width: 0; overflow-y: auto; scrollbar-gutter: stable; outline: none; container: overview / inline-size; }
+.overview-column { box-sizing: border-box; width: 100%; max-width: 1180px; margin: 0 auto; padding: 14px 20px 48px; }
+.overview-rows[hidden], .overview-fold[hidden], .overview-empty[hidden] { display: none; }
+
+/* The words stand right beside the name, so that the eye does not have to cross the page. */
+.overview-row { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 0 20px; padding: 9px 12px; border-top: 1px solid transparent; cursor: pointer; }
+.overview-row + .overview-row { border-top-color: rgb(var(--c-veil) / 0.07); }
+.overview-row:hover { background: rgb(var(--c-veil) / 0.05); }
+
+.overview-names { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; }
+.overview-mark { flex: 0 0 10px; height: 10px; margin-top: 7px; border-radius: 3px; background: rgb(var(--c-veil) / 0.18); }
+.overview-mark:is([data-hue], [data-pin-color]) { background: var(--project, var(--pin-color)); }
+.overview-mark[data-pin-color] { background: var(--pin-color); }
+.overview-name { flex: 0 1 auto; min-width: 0; border: 0; border-radius: 4px; padding: 0; background: none; color: var(--c-text-100); font: inherit; font-size: 15px; font-weight: 600; line-height: 24px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.overview-parent { color: var(--c-quiet-79); font-weight: 400; }
+.overview-when { margin-left: 18px; color: var(--c-quiet-79); font-size: 12px; line-height: 18px; }
+.overview-start { flex: 0 0 24px; display: grid; place-items: center; height: 24px; border: 0; border-radius: 5px; padding: 0; background: none; color: var(--c-quiet-79); cursor: pointer; }
+.overview-start:is(:hover, :focus-visible) { background: rgb(var(--c-veil) / 0.12); color: var(--c-text-100); }
+
+.overview-says { min-width: 0; padding-top: 2px; }
+.overview-live { display: flex; gap: 10px; line-height: 21px; }
+.overview-live .folder-state { flex: 0 0 auto; min-width: 84px; }
+.overview-live:is([data-state="running"], [data-state="long"]) .folder-state { color: var(--c-busy-78); }
+.overview-live[data-state="attention"] .folder-state { color: var(--c-waiting-89); }
+.overview-live[data-state="error"] .folder-state { color: var(--c-failed-82); }
+.overview-live[data-state="ready"] .folder-state { color: var(--c-running-84b); }
+.overview-session { min-width: 0; border: 0; border-radius: 4px; padding: 0; background: none; color: var(--c-text-92b); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.overview-session:hover { text-decoration: underline; }
+.overview-more { margin-left: 94px; color: var(--c-quiet-79); line-height: 21px; }
+.overview-line { display: -webkit-box; min-width: 0; max-width: 118ch; margin: 0; overflow: hidden; color: var(--c-text-84b); line-height: 21px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* All words begin at one edge, whatever stands before them. */
+.overview-says .folder-line { gap: 0; }
+.overview-says .folder-label { margin-right: 50px; }
+.overview-live + .folder-line, .overview-more + .folder-line { margin-top: 3px; }
+.overview-line .overview-session { display: inline; color: var(--c-quiet-79); }
+.overview-line .overview-session + .overview-words::before { content: '\00B7'; margin: 0 7px; color: var(--c-quiet-73c); }
+
+.overview-fold { min-height: 28px; margin: 14px 12px 4px; border: 0; border-radius: 4px; padding: 0 2px; background: none; color: var(--c-quiet-79); font: inherit; cursor: pointer; }
+.overview-fold::before { content: '\25B8'; display: inline-block; width: 16px; }
+.overview-fold[aria-expanded="true"]::before { content: '\25BE'; }
+.overview-fold:hover { color: var(--c-text-92b); }
+.overview-empty { padding: 40px 12px; color: var(--c-quiet-79); font-size: 14px; }
+
+@container overview (max-width: 760px) {
+  .overview-column { padding: 10px 8px 40px; }
+  .overview-row { grid-template-columns: minmax(0, 1fr); }
+  .overview-says { padding-left: 18px; }
+  .overview-line { -webkit-line-clamp: 4; }
+}

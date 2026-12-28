@@ -59,7 +59,7 @@ async function runChecks(run, out, results) {
     project = await page.eval(`window.api.createProject(${js({ name: 'Harbor', folders: [run.harbor, run.pier].map((at) => ({ path: at, mode: 'in-place' })) })}).then((made) => made.project?.id || Promise.reject(new Error(made.error)))`);
     for (const { id } of SESSIONS) await page.eval(`window.api.setSessionAssignment(${js(id)}, ${js(project)}, null)`);
     await page.eval('loadProjects()');
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`clickTab('projects'); 1`);
     await open('overview');
     await page.waitFor('its sessions and its files', `document.querySelectorAll('.tcard-session').length === 8 && !!document.querySelector('#ws-todos')`);
     const said = await page.eval(`document.getElementById('project-viewer').innerText`);

@@ -53,6 +53,7 @@ function mountGitChanges(project, repo, host) {
   }
   gitChanges.view.update(project, repo);
   gitChanges.view.mount(host);
+  gitChanges.view.takePick();
 }
 
 const gitEl = (...args) => makeEl(...args); // utils.js
@@ -366,6 +367,26 @@ function createGitChangesView(firstProject, firstRepo) {
     for (const file of files) settleMark(file);
     paintList();
     pump();
+    globalThis.ChangesPage?.selected(project.id, selected?.path);
+  }
+
+  /** The file that was clicked in the list of the page Changes, once this is on screen. One that is not here is not waited for when this is how it is now. */
+  function takePick() {
+    const state = gitTabState(project.id);
+    if (state.pick && (show(state.pick) || !state.reading)) state.pick = null;
+  }
+
+  /** Shows this file, whatever the list was narrowed to. False when it has no changes here. */
+  function show(path) {
+    const file = byPath.get(path);
+    if (!file) return false;
+    if (review && !listed.includes(file)) {
+      review.show = 'all';
+      whoseSwitch.paint();
+      whoChanged();
+    }
+    pick(file);
+    return true;
   }
 
   /** Which files are shown, and in which order. */
@@ -964,6 +985,7 @@ function createGitChangesView(firstProject, firstRepo) {
   function select(file) {
     if (selected === file) return;
     selected = file;
+    globalThis.ChangesPage?.selected(project.id, file.path);
     if (scope === 'one') { current = null; showFiles(); paintPlace(); }
     markRow();
     if (marked) gitShowInList(list, marked);
@@ -1292,7 +1314,7 @@ function createGitChangesView(firstProject, firstRepo) {
   function onKey(e) {
     if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !isShown() || scroller.inert) return;
     const at = document.activeElement;
-    const page = scroller.closest('#project-viewer');
+    const page = scroller.closest('#project-viewer, #changes-viewer');
     if (at && at !== document.body && !page?.contains(at)) return;
     if (at && (at.isContentEditable || at.matches('input:not([type="checkbox"]), textarea, select'))) return;
     const act = {
@@ -1361,7 +1383,7 @@ function createGitChangesView(firstProject, firstRepo) {
     el.remove();
   }
 
-  return { mount, update, destroy, touched: who.touched };
+  return { mount, update, show, takePick, destroy, touched: who.touched };
 }
 
 // Counts the marks set in this window. An answer that was asked for before the

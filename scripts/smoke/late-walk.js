@@ -33,7 +33,7 @@ const SKIP = /:(window|move|stop|command|new|handoff|close|restart|add-project|f
 const viewsOf = (run, project) => {
   const js = JSON.stringify;
   const [one, two] = SESSIONS;
-  const tab = (name) => `document.querySelector('.sidebar-tab[data-tab="${name}"]').click()`;
+  const tab = (name) => (name === 'projects' ? `clickTab('projects')` : `document.querySelector('.sidebar-tab[data-tab="${name}"]').click()`);
   const at = '{ x: 60, y: 60 }';
   const file = js(path.join(run.harbor, 'gate.js'));
   const part = (name, view = 'changes') => `setProjectGitView(${js(project)}, ${js(view)}); ${tab('projects')}; selectProject(${js(project)}, { tab: ${js(name)} })`;
@@ -53,7 +53,7 @@ const viewsOf = (run, project) => {
     ['view menu', `document.getElementById('view-menu-btn').click()`],
     ['new menu', `document.getElementById('new-menu-btn').click()`],
     ['menu of a folder', `openHeaderMenu(cachedAllProjects.find((one) => one.projectPath === ${js(run.harbor)}), ${at})`],
-    ['tab plans', tab('plans')], ['a plan', `${tab('plans')}; setTimeout(() => document.querySelector('#plans-content .session-item')?.click(), 100)`],
+    ['the plans', `${tab('memory')}; document.querySelector('#note-kinds [data-kind="plan"]').click()`], ['a plan', `${tab('memory')}; setTimeout(() => document.querySelector('#memory-content .plan-item')?.click(), 100)`],
     ['tab notes', tab('memory')], ['a note', `${tab('memory')}; setTimeout(() => document.querySelector('#memory-content .session-item')?.click(), 100)`],
     ['graph of the notes', `${tab('memory')}; document.getElementById('note-graph-btn').click()`],
     ['stats', tab('stats')], ['tokens', `${tab('stats')}; document.querySelector('.stats-subtab[data-subtab="tokens"]').click()`],

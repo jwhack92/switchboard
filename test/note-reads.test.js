@@ -152,7 +152,7 @@ test('a change of the notes that reaches a window whose scripts still load is no
   let tell;
   const globals = {
     window: { api: { onNotesChanged: (fn) => { tell = fn; } } },
-    loadMemoryFiles: () => done.push('files'), loadNotes: () => done.push('notes'), refreshOpenNote: () => done.push('open'),
+    loadMemoryFiles: () => done.push('files'), loadNotes: () => done.push('notes'), loadPlans: () => done.push('plans'), memorySearch: null, notesChanges: 0, refreshOpenNote: () => done.push('open'),
   };
   const page = load(cut('public/plans-memory-view.js', 'window.api.onNotesChanged?.(', '/** The whole list; the search is over. */'), { file: 'public/plans-memory-view.js', globals });
   tell({ memory: true });
@@ -160,6 +160,9 @@ test('a change of the notes that reaches a window whose scripts still load is no
   page.activeTab = 'memory';
   tell({ memory: true });
   assert.deepEqual(done, ['files', 'notes', 'open']);
+  done.length = 0;
+  tell({ memory: false, plans: true });
+  assert.deepEqual(done, ['plans', 'notes', 'open']);
 });
 
 test('a table of the first days, without the time of the last change, gets it, and its notes are read again', async () => {

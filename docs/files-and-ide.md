@@ -2,7 +2,7 @@
 
 ## Look through the folder of a session
 
-**Files** in the terminal header browses the folder of a session in a panel next to the terminal. File names and paths in the terminal output open there too. When several files fit a name, you choose from a list. A name without a folder is looked for first in the folder that the same sentence names, as in “REPORT.md and Counts by store.xlsx, both in C:\work\reports”, then in those of the session; for a list, the folder can stand in the line above it. A workbook, a Word document or another file that has no preview here, but is safe to open, opens in its usual program.
+**Files** in the terminal header browses the folder of a session in a panel next to the terminal. File names and paths in the terminal output open there too: those that a click opens are blue, unless they have a color of their own, as in a diff. When several files fit a name, you choose from a list. A name without a folder is looked for first in the folder that the same sentence names, as in “REPORT.md and Counts by store.xlsx, both in C:\work\reports”, then in those of the session; for a list, the folder can stand in the line above it. A workbook, a Word document or another file that has no preview here, but is safe to open, opens in its usual program.
 
 - **Up** — The arrow up in front of the path, the row `..`, `Backspace` or `Alt+Up` go to the folder above, as far as the drive, and the folder you came from is chosen there. The house goes back to the folder of the session. The two arrows, `Alt+Left` and `Alt+Right`, go through what you had open.
 - **The path** — Click a part of it to go there. Click beside it, or press `Ctrl+L`, to type or paste the path of a folder or file.
@@ -31,10 +31,12 @@ The list beside a terminal does the same, but for moving and copying in.
 
 Nothing there replaces a file: when a name is taken you are told, and choose. Nothing leaves the project folder, also not through a link.
 
-## Plans and agent files
+## Plans and memory files
+
+**Notes**, the tab with the notebook, lists them, with your handoffs and your own folders of notes. [More about it](notes.md)
 
 - **Plans** — View and edit the plan files in `~/.claude/plans`. **Back to its session** opens the session that wrote the plan. If you changed it, it is saved first, and the prompt says that the plan is to be read again; you send it.
-- **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder. Your own folders of notes stand beside them. [More about it](notes.md)
+- **Memory** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder.
 
 ## Use Switchboard as an IDE for Claude
 

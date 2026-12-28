@@ -292,7 +292,7 @@ const panelPaths = createPanelPathGuard({ log });
 // A SEPARATE set, deliberately: previewing a .md in the file browser must not
 // make it a memory file, and a memory file must not become panel-savable. The
 // only seeder is memory-index.js -- main's own scan of the memory
-// locations -- so "savable" means "the Memory tab listed this", which is
+// locations -- so "savable" means "the Notes page listed this", which is
 // precisely the set of files the editor can open.
 //
 // NOT seeded from `read-memory`: that handler only reads what this set already
@@ -355,7 +355,7 @@ const {
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
-  upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType,
+  upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder,
   searchByType, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   getProjectPathsBySlug,
@@ -1336,13 +1336,24 @@ const pastedPictures = sessionPaste.registerSessionPasteIpc({
 app.whenReady().then(pastedPictures.clean).then((n) => { if (n) log.info(`[paste] removed ${n} old pictures`); });
 
 // --- Which session changed which file of a repository, and in its last turn (changed-by.js) ---
-require('./changed-by').createChangedBy({
+const changedBy = require('./changed-by').createChangedBy({
   projectsDir: PROJECTS_DIR, registry, log, sessionFiles, git: require('./git'), allSessions: getAllCached,
   projectFolder: (id, folderPath) => projects.attachedFolder(id, folderPath).path,
   runningIds,
   projectOf: (id) => getMeta(id)?.projectId || null,
   allFolders: () => dbModule.listAllProjectFolders(),
-}).registerIpc(ipcMain);
+  admit: (top, sessionId) => changedFolders.admit(top, sessionId),
+});
+changedBy.registerIpc(ipcMain);
+
+// --- The page Changes: every folder with changes that are not committed (changed-folders.js) ---
+const changedFolders = require('./changed-folders').createChangedFolders({
+  registry, log, git: require('./git'), access: folderAccess, known: require('./known-folders'), sessions: getAllCached,
+  // As in preload.js: '' where the data of the app itself is in it, for a trial has all its folders there.
+  tempFolder: (process.env.SWITCHBOARD_DATA_DIR || '').toLowerCase().startsWith(os.tmpdir().toLowerCase()) ? '' : os.tmpdir(),
+  whoChanged: changedBy.whoChanged, changedIn: changedBy.changedIn, setRepoView: sessionFiles.setRepoView,
+});
+changedFolders.registerIpc(ipcMain);
 
 // --- What the running sessions still have open, for Processes (session-left.js) ---
 require('./session-left').createSessionLeft({
@@ -2059,7 +2070,7 @@ ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
 // the main process itself put in the panel: an MCP diff/file push, a preview
 // read, or a browser read. Everything else — any path a renderer bug or a
 // rendered preview could name — is refused here rather than written.
-ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, content, base) => {
+ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, content, base, repo) => {
   try {
     if (typeof content !== 'string') return { ok: false, error: 'The text did not arrive. Save it again.' };
     const resolved = path.resolve(filePath);
@@ -2069,6 +2080,8 @@ ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, 
       return { ok: false, error: 'Switchboard saves only files that it has opened itself. Copy your text, open the file again, and paste it there.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'The file is not there any more. It may have been moved, renamed or deleted.' };
+    // From the changes of a folder: they have to be its own. Whatever else is wrong with it does not keep the text from its file.
+    if (repo) await projects.mustBeOnScreen(repo.projectId, repo.folderPath).catch((err) => { if (err.code === 'NOT_OWN') throw err; });
     return saveTextFile(resolved, content, base);
   } catch (err) {
     return { ok: false, error: err.message };
@@ -2159,40 +2172,7 @@ ipcMain.handle('set-one-row', (_event, on) => {
 ipcMain.handle('session-tokens', (_event, ids) => require('./session-links').tokensOfParts(ids, tokenUsage.ofSessions));
 
 // --- IPC: get-plans ---
-ipcMain.handle('get-plans', () => {
-  try {
-    if (!fs.existsSync(PLANS_DIR)) return [];
-    const files = fs.readdirSync(PLANS_DIR).filter(f => f.endsWith('.md'));
-    const plans = [];
-    for (const file of files) {
-      const filePath = path.join(PLANS_DIR, file);
-      try {
-        const stat = fs.statSync(filePath);
-        const content = fs.readFileSync(filePath, 'utf8');
-        const firstLine = content.split('\n').find(l => l.trim());
-        const title = firstLine && firstLine.startsWith('# ')
-          ? firstLine.slice(2).trim()
-          : file.replace(/\.md$/, '');
-        plans.push({ filename: file, title, modified: stat.mtime.toISOString() });
-      } catch {}
-    }
-    plans.sort((a, b) => new Date(b.modified) - new Date(a.modified));
-
-    // Index plans for FTS
-    try {
-      syncSearchType('plan', plans.map(p => ({
-        id: p.filename, type: 'plan', folder: null,
-        title: p.title,
-        body: fs.readFileSync(path.join(PLANS_DIR, p.filename), 'utf8'),
-      })));
-    } catch {}
-
-    return plans;
-  } catch (err) {
-    console.error('Error reading plans:', err);
-    return [];
-  }
-});
+ipcMain.handle('get-plans', () => knowledge.plans()); // knowledge-index.js, below
 
 // --- IPC: read-plan ---
 ipcMain.handle('read-plan', (_event, filename) => {
@@ -2541,14 +2521,14 @@ const knowledge = registerKnowledgeIpc({
   answers: (file) => folderAccess.answers(file),
   entryIds: dbModule.searchEntryIds,
   findRows: searchByType,
-  searchMemory: (query, titleOnly) => searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, 'memory', query, titleOnly),
+  searchFew: (type, query, titleOnly) => searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, type, query, titleOnly),
   deleteRows: dbModule.deleteSearchEntries,
   writeRows: upsertSearchEntries,
   reads: require('./note-reads').noteReads(dbModule),
 });
 
 // --- IPC: get-memories ---
-// The scan and its search rows → memory-index.js. Read by the Memory tab, once at the start (files
+// The scan and its search rows → memory-index.js. Read by the Notes page, once at the start (files
 // written while the app was closed) and by the projects watcher (files written while it is open).
 // A pass is asynchronous: what of it holds this thread is named for the stall log here.
 const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
@@ -2569,7 +2549,7 @@ const memoryIndex = createMemoryIndex({
 ipcMain.handle('get-memories', () => memoryIndex.list());
 
 // --- IPC: read-memory ---
-// Contained like `save-memory` below: only a file the Memory tab listed
+// Contained like `save-memory` below: only a file the Notes page listed
 // (memoryPaths) is read; anything else is empty and a warn. See memory-read.js.
 ipcMain.handle('read-memory', async (_event, filePath) => {
   if (!await folderAccess.answers(filePath)) return { content: '', error: folderAccess.whyNot(filePath) };
@@ -2577,7 +2557,7 @@ ipcMain.handle('read-memory', async (_event, filePath) => {
 });
 
 // --- IPC: save-memory ---
-// Contained to the files the Memory tab itself listed (memoryPaths, seeded by
+// Contained to the files the Notes page itself listed (memoryPaths, seeded by
 // memory-index.js). The extension check stays, but it was never the
 // protection it looked like: "ends in .md and exists" is true of every CLAUDE.md
 // on the machine, which is the one kind of file worth overwriting if you can get
@@ -2590,7 +2570,7 @@ ipcMain.handle('save-memory', async (_event, filePath, content, base) => {
     if (!resolved.endsWith('.md')) return { ok: false, error: 'Only files that end in .md are saved here.' };
     if (!memoryPaths.allows(resolved)) {
       log.warn(`[memory] refused a save to a file the memory list does not hold: ${resolved}`);
-      return { ok: false, error: 'This file is not in the list of agent files any more. Copy your text, refresh the list, and open the file again.' };
+      return { ok: false, error: 'This file is not in the list of notes any more. Copy your text, refresh the list, and open the file again.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'The file is not there any more. It may have been moved, renamed or deleted.' };
     return saveTextFile(resolved, content, base);
@@ -4850,8 +4830,8 @@ if (!gotSingleInstanceLock) {
     }, 3000);
 
     // Memory written while the app was closed would otherwise stay out of
-    // search until someone opened the Memory tab. This pass reads every file, so
-    // it waits until the first window has its list. The Memory tab does not wait for it: it begins a pass itself.
+    // search until someone opened the Notes page. This pass reads every file, so
+    // it waits until the first window has its list. The Notes page does not wait for it: it begins a pass itself.
     firstWindow.webContents.once('did-finish-load', () => sessionCache.whenListed().then(() => { setTimeout(memoryIndex.refresh, MEMORY_AFTER_LIST_MS); answerBox.keepReady(); }));
     // The first time it reads every conversation, some gigabytes: after the windows, the resumed
     // sessions and the token store have started.

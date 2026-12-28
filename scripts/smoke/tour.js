@@ -237,7 +237,7 @@ async function runChecks(run, out, results) {
     // The pages, in the second.
     const other = createWalk({ page: second, home: homeOf(second, main) });
     const pages = async () => {
-      const tab = (name) => second.eval(`if (activeTab !== '${name}') document.querySelector('.sidebar-tab[data-tab="${name}"]').click()`);
+      const tab = (name) => second.eval(`clickTab('${name}')`);
       await other.buttons('Message history', '#jsonl-viewer-header', { arrive: () => second.eval(`showJsonlViewer(sessionMap.get(${JSON.stringify(SESSIONS.agents.id)}))`) });
       // The rows of the invented sessions are idle. The colors and words of the other states are painted into one.
       for (const [state, more] of Object.entries({
@@ -249,8 +249,8 @@ async function runChecks(run, out, results) {
         });
       }
       await second.eval(`document.querySelectorAll('#sidebar-content .session-item').forEach((row) => showSessionState(row, stateForId(row.dataset.sessionId)))`);
-      for (const [name, open, where] of [['plans', '#plans-content .session-item', '#plan-viewer'], ['memory', '#memory-content .session-item', '#memory-viewer']]) {
-        await other.buttons(name, where, { arrive: async () => { await tab(name); await sleep(150); await second.eval(`document.querySelector(${JSON.stringify(open)}).click()`); await second.waitFor(`the page of ${name}`, `[...document.querySelectorAll(${JSON.stringify(where + ' button')})].some((el) => el.offsetParent)`); await sleep(100); } });
+      for (const [name, open, where] of [['a plan', '#memory-content .plan-item', '#plan-viewer'], ['a memory file', '#memory-content .memory-item:not(.plan-item)', '#memory-viewer']]) {
+        await other.buttons(name, where, { arrive: async () => { await tab('memory'); await sleep(150); await second.eval(`document.querySelector(${JSON.stringify(open)}).click()`); await second.waitFor(`the page of ${name}`, `[...document.querySelectorAll(${JSON.stringify(where + ' button')})].some((el) => el.offsetParent)`); await sleep(100); } });
       }
       await other.buttons('Stats', '#stats-viewer', { arrive: async () => { await tab('stats'); await sleep(100); } });
       await other.buttons('Settings', '#settings-viewer', { skip: /^(Hide folder|None: |.*: (Ctrl|Alt|F\d).*)/, // the rows of the keys: own-keys.js
@@ -297,7 +297,7 @@ async function runChecks(run, out, results) {
       await openSessionHere(sessionMap.get(${JSON.stringify(SESSIONS.short.id)}));
     })()`);
     // The walk may have left the strip of sessions open, whose sign says it too.
-    await page.waitFor('the open session and its tab, marked in words', `[...document.querySelectorAll('#sidebar [aria-current]:not(.strip-session)')].map((el) => el.dataset.tab || el.dataset.sessionId).join() === ${JSON.stringify(`sessions,${SESSIONS.short.id}`)}`);
+    await page.waitFor('the open session and its tab, marked in words', `[...document.querySelectorAll('#sidebar [aria-current]:not(.strip-session)')].filter((el) => !el.closest('#memory-content, #changes-content') /* the open note and folder, in lists that are hidden */).map((el) => el.dataset.tab || el.dataset.sessionId).join() === ${JSON.stringify(`sessions,${SESSIONS.short.id}`)}`);
     // Out of the terminal without the mouse, round the window, and back into it.
     const partNow = `document.activeElement.closest('#file-panel, #sidebar, #main, #status-bar')?.id`;
     await page.waitFor('the keyboard in the terminal', `document.activeElement === openSessions.get(activeSessionId)?.terminal.textarea`);

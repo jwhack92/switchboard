@@ -75,7 +75,7 @@
     { id: 'sv-max-age', key: 'sessionMaxAgeDays', group: 'list', kind: 'number', only: 'global', min: 1, max: 365, step: 1, whole: true, unit: 'days', label: 'Days a session is shown', help: '1 to 365. Older ones are behind “show all”.', words: 'max age maximum hide list sidebar time' },
     { id: 'sv-sidebar-strip', key: 'sidebarStrip', group: 'list', kind: 'toggle', only: 'global', label: 'Open sessions in the closed sidebar', help: 'A narrow strip with a sign for each, and its state.', words: 'icons collapsed hidden rail list' },
     { id: 'sv-project-base', key: 'projectBaseDir', group: 'list', more: true, kind: 'text', wide: true, only: 'global', placeholder: 'the last one used', label: 'Where to look for new folders', help: '“Add folder…” opens here.', words: 'project directory path default location browse' },
-    { id: 'sv-knowledge', group: 'list', more: true, kind: 'list', wide: true, only: 'global', label: 'Knowledge folders', help: 'Folders of .md files for the Agent files tab, read only.', words: 'notes markdown wiki memory obsidian vault documentation' },
+    { id: 'sv-knowledge', group: 'list', more: true, kind: 'list', wide: true, only: 'global', label: 'Knowledge folders', help: 'Folders of .md files for the Notes, read only.', words: 'notes markdown wiki memory obsidian vault documentation' },
     { id: 'sv-ask', group: 'list', more: true, kind: 'list', wide: true, only: 'global', label: 'Ask the knowledge base', help: 'Claude answers from the notes of one folder, and uses your plan.', words: 'question answer notes search model haiku sonnet opus python tool kb wiki' },
 
     // --- Notifications ---

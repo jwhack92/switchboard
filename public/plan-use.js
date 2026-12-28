@@ -603,7 +603,7 @@
         go.dataset.key = 'open project';
         go.addEventListener('click', () => {
           leave();
-          if (activeTab !== 'projects') document.querySelector('.sidebar-tab[data-tab="projects"]').click();
+          clickTab('projects');
           selectProject(project.id, { tab: 'overview' });
         });
         line.append(go);

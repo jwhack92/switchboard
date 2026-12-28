@@ -9,6 +9,7 @@
 //   TypedDrafts.places(start)        the places of this window that begin so
 //   TypedDrafts.adopt(start)         the same, with those of windows that are gone
 //   TypedDrafts.has(place)           something is kept there for this window
+//   TypedDrafts.isLeft(place)        a window that is gone left something there; nobody has it for the question
 //   TypedDrafts.writeSoon()          something else in the store of the page must be on the disk in a moment
 //   TypedDrafts.leave(place)         its session went to another window: the next that asks has it
 //   TypedDrafts.keepLoose(place, value)  not on the disk, whatever it is
@@ -184,6 +185,10 @@
     return {
       keep, keepLoose, take, drop, places, isSecret, writeSoon: flushSoon,
       has: (place) => !!ownAt(place),
+      isLeft(place) {
+        const { own: mine, open } = windows(); // first: with the answer comes what other windows had only in memory
+        return everywhere((one) => one === place).some(({ owner }) => owner !== mine && !open.includes(owner));
+      },
       adopt(start) {
         const { own: mine, open } = windows();
         const left = everywhere((place) => place.startsWith(start)).filter(({ owner }) => owner === mine || !open.includes(owner));

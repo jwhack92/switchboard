@@ -1,7 +1,6 @@
 const statusBarActivity = document.getElementById('status-bar-activity');
 const terminalsEl = document.getElementById('terminals');
 const sidebarContent = document.getElementById('sidebar-content');
-const plansContent = document.getElementById('plans-content');
 // The Projects tab's sidebar pane (projects-view.js morphdoms into it). It is
 // read at load, so index.html must declare it; renderProjectList() returns
 // early when it is missing, which is why the load-time entry-point check
@@ -20,6 +19,7 @@ const planPanel = new ViewerPanel(planViewer, {
   fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
   language: 'markdown', storageKey: 'markdownPreviewMode',
   onSave: (filePath, content, base) => PlanSession.save(filePath, content, base), // plan-session.js
+  ...notePanelOpts('plan'), // plans-memory-view.js
 });
 
 // currentPlanContent, currentPlanFilePath, currentPlanFilename → plans-memory-view.js
@@ -35,6 +35,7 @@ const memoryPanel = new NotePanel(memoryViewer, {
   fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
   language: 'markdown', storageKey: 'markdownPreviewMode',
   onSave: (filePath, content, base) => window.api.saveMemory(filePath, content, base),
+  ...notePanelOpts('memory'),
 });
 const terminalArea = document.getElementById('terminal-area');
 const settingsViewer = document.getElementById('settings-viewer');
@@ -1180,6 +1181,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
   showSessionsFound(); // a filter button draws the list again and changes what the line has to say
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
   window.FolderPage?.refresh();
+  window.ProjectsOverview?.refresh();
 }
 
 // --- The filters this window had before a reload (list-place.js) ---
@@ -1283,8 +1285,8 @@ function clearSearch() {
     refreshSidebar({ resort: true });
     // The place is that of the Sessions list: it waits while the box of the other tab is emptied.
     if (activeTab === 'sessions' && typeof ListPlace !== 'undefined') ListPlace.searchEnded();
-  } else if (activeTab === 'plans') renderPlans(cachedPlans);
-  else if (activeTab === 'memory') renderMemories();
+  } else if (activeTab === 'memory') renderMemories();
+  else if (activeTab === 'changes') window.ChangesPage.draw();
 }
 
 searchClear.addEventListener('click', () => {
@@ -1319,12 +1321,13 @@ searchInput.addEventListener('input', () => {
 
 const SEARCH_SESSIONS = 'Search sessions and notes…';
 searchInput.placeholder = SEARCH_SESSIONS;
-const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'notes' };
+const SEARCH_TYPES = { sessions: 'session', projects: 'session', memory: 'notes' };
 
 async function runSearch() {
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = null;
   const tab = activeTab;
+  if (tab === 'changes') { window.ChangesPage.draw(); return; } // it has all of them here
   const type = SEARCH_TYPES[tab];
   const query = searchInput.value.trim();
   if (!type) return;
@@ -1357,13 +1360,7 @@ async function runSearch() {
   showSearchAnswer(tab, answer, query);
 }
 
-function showSearchAnswer(tab, { ids, shown, words, passages, coverage, late, done, files, instead, some, lines }, query) {
-  if (tab === 'plans') {
-    const found = new Set(ids);
-    renderPlans(bestFirst(cachedPlans.filter(p => found.has(p.filename)), p => p.filename, ids), lines, words);
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan', instead }));
-    return;
-  }
+function showSearchAnswer(tab, { ids, shown, words, passages, coverage, late, done, files, instead, some }, query) {
   // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."
   const isOther = tab === 'sessions' && typeof ListPlace !== 'undefined' && ListPlace.searchBegins(query);
   searchMatchIds = new Set(ids);
@@ -1728,6 +1725,7 @@ whileVisible(() => {
     if (timeEl.textContent !== text) timeEl.textContent = text;
   }
   window.ActiveTop?.tick();
+  window.ProjectsOverview?.refresh();
 }, 30000);
 
 // Shared session map so all caches reference the same objects
@@ -1788,7 +1786,6 @@ function takeProjectLists(answer) {
   SessionChains.setOn(oneRow);
   cachedProjectTree = tree;
   cachedProjectTreeAll = treeAll;
-  window.FolderPage?.showProjectsTab(!!treeAll?.projects?.length);
   loadingStatus.style.display = 'none';
   loadingStatus.className = '';
   dedup(cachedProjects);
@@ -2419,10 +2416,17 @@ window.addEventListener('resize', () => {
 // --- Tab switching ---
 // The Sessions list still has the rows and the order of a search that a tab switch cleared.
 let listWasSearched = false;
+const tabShows = new Map(); // name of a tab → what shows it
+/**
+ * What a click on the tab does. 'projects' is the list of the projects that were made by hand, with the page of one:
+ * the click on that tab opens the overview of all projects (projects-overview.js), and a row there leads here.
+ * isUnder: a page comes over the terminals at once, so they are not shown first.
+ */
+function showTab(name, how) { tabShows.get(name)(how); }
 document.querySelectorAll('.sidebar-tab').forEach(tab => {
-  tab.addEventListener('click', () => {
+  tab.addEventListener('click', () => (tab.dataset.tab === 'projects' ? window.ProjectsOverview.open() : showTab(tab.dataset.tab)));
+  tabShows.set(tab.dataset.tab, ({ isUnder = false } = {}) => {
     const tabName = tab.dataset.tab;
-    if (!tabName) return;
     if (tabName === activeTab) { showLitTab(); return; } // lit-tab.js
     // Leaving the Projects tab takes its page, strip and pane with it —
     // otherwise the project chrome stays on screen under the next viewer.
@@ -2442,19 +2446,21 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     // Hide all sidebar content areas
     sidebarContent.style.display = 'none';
     if (projectsContent) projectsContent.style.display = 'none';
-    plansContent.style.display = 'none';
     statsContent.style.display = 'none';
     memoryContent.style.display = 'none';
+    if (leftTab === 'changes') window.ChangesPage.hideTab();
+    searchTitlesToggle.hidden = tabName === 'changes'; // it has no texts to leave out
     sessionFilters.style.display = 'none';
     searchBar.style.display = 'none';
     showNoteGraphButton(tabName === 'memory');
+    showNoteKinds(tabName === 'memory');
 
     if (tabName === 'sessions') {
       sessionFilters.style.display = '';
       searchBar.style.display = '';
       searchInput.placeholder = SEARCH_SESSIONS;
       sidebarContent.style.display = '';
-      showTerminalsAgain(); // lit-tab.js
+      if (!isUnder) showTerminalsAgain(); // lit-tab.js
       // Catch up on changes that happened while on another tab
       SidebarMotion.seenAgain();
       if (projectReload.pending()) loadProjects({ resort: listWasSearched });
@@ -2475,11 +2481,10 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         if (typeof renderProjectList === 'function') renderProjectList();
         if (typeof showProjectHome === 'function') showProjectHome();
       }
-    } else if (tabName === 'plans') {
+    } else if (tabName === 'changes') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search plans…';
-      plansContent.style.display = '';
-      loadPlans();
+      searchInput.placeholder = 'Search changes…';
+      window.ChangesPage.showTab();
     } else if (tabName === 'stats') {
       statsContent.style.display = '';
       // Immediately show stats viewer in main area
@@ -2495,8 +2500,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadMemories();
     }
     window.SearchIn?.paint();
-    if (leftTab === 'projects' && (tabName === 'plans' || tabName === 'memory')) showPaneAfterProject();
-    // Plans and agent files are read anew each time: a search there starts over.
+    if (tabName === 'memory' && (leftTab === 'projects' || window.ProjectsOverview?.isOpen() || window.ChangesPage?.isOpen())) showPaneAfterProject();
+    // The notes are read anew each time: a search there starts over.
     const query = typeof ListPlace !== 'undefined' && (tabName === 'sessions' || tabName === 'projects') ? ListPlace.queryOf(tabName) : '';
     if (query) {
       searchInput.value = query;
@@ -2509,7 +2514,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
   });
 });
 
-// Plans & viewer helpers → plans-memory-view.js
+// The notes & viewer helpers → plans-memory-view.js
 
 
 // Grid view → grid-view.js

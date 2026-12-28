@@ -89,7 +89,7 @@ async function runChecks(run, out, results) {
     await page.click('#view-menu-btn', 'the View menu');
     await timed(page, name, cond, () => choose(page, 'Session grid'));
   };
-  const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+  const tab = (name) => (name === 'projects' ? page.eval(`clickTab('projects'); 1`) : page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`));
   const isRowInView = ({ id }) => page.eval(`(() => {
     const at = document.querySelector('.session-item[data-session-id="${id}"]').getBoundingClientRect(), box = sidebarContent.getBoundingClientRect();
     return at.height > 0 && at.top >= box.top && at.bottom <= box.bottom;
@@ -195,7 +195,7 @@ async function runChecks(run, out, results) {
     await sleep(300);
     await timed(page, 'settings: Cancel', `!(${shown('#settings-viewer')})`, () => page.click('#settings-close', 'Close'));
     await page.eval(`window.api.createProject({ name: 'Harbor' }).then(() => loadProjects()).then(() => 1)`); // without one there is no tab
-    for (const [name, sign] of [['stats', '#stats-viewer-body'], ['projects', '#projects-content'], ['plans', '#plans-content > *'], ['memory', '#memory-content > *']]) {
+    for (const [name, sign] of [['stats', '#stats-viewer-body'], ['projects', '#projects-content'], ['memory', '#memory-content > *']]) {
       await timed(page, `the tab ${name}`, shown(sign), () => tab(name));
       await sleep(300);
       await timed(page, 'back to the sessions', shown(row(OPEN[0])), () => tab('sessions'));

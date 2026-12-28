@@ -5,7 +5,7 @@ const { SCRATCH_LABEL, isScratchPath } = require('./scratch-folder');
 const { hiddenTest } = require('./public/worktree-groups');
 
 /**
- * The memory and notes files: the list the Memory tab shows, and their rows in the search index.
+ * The memory and notes files: the list the Notes page shows, and their rows in the search index.
  *
  * A pass lists the files and reads only those whose time, size or label changed since they were
  * indexed. Opening one file can take 25 ms (a virus scanner looks at each) and there are hundreds.
@@ -29,7 +29,7 @@ const folderToShortPath = (folder) => folder.split('-').filter(Boolean).slice(-2
  * folderMeta()                   Map of folder → { projectPath }, as the session index knows it
  * deriveProjectPath(dir)         for a folder that is not in it yet
  * reachable(paths)               those whose drive or share answers
- * surface(filePath)              the file is one the Memory tab offers: it may be read and saved there
+ * surface(filePath)              the file is one the Notes page offers: it may be read and saved there
  * keepRows(ids), writeRows(rows) drop the memory rows with other ids; write these
  * passed()                       a pass has ended, also one that failed
  */
@@ -183,7 +183,7 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
     const newest = new Map(result.projects.map(p => [p, p.files.reduce((max, f) => (f.modified > max ? f.modified : max), '')]));
     result.projects.sort((a, b) => (newest.get(b) > newest.get(a)) - (newest.get(b) < newest.get(a)));
 
-    // Every file offered in the Memory tab is one it may read and write back, and nothing else is.
+    // Every file offered in the Notes page is one it may read and write back, and nothing else is.
     // A failure must not cost the list: the worst is then a refused save.
     try {
       const offered = [...titles.keys()].filter(f => isListed(f) && (surfaceAll || texts.has(f)));
@@ -214,7 +214,7 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
   }
 
   return {
-    /** The files for the Memory tab: { global: { files }, projects: [{ folder, projectPath, shortName, files }] }. */
+    /** The files for the Notes page: { global: { files }, projects: [{ folder, projectPath, shortName, files }] }. */
     list: () => next(true),
     /** Brings the search index up to date. Never rejects. */
     refresh: () => next(false).then(() => {}, (err) => log.error('[memory] refresh failed:', err.message)),

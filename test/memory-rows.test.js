@@ -1,5 +1,5 @@
 'use strict';
-// The rows of Agent files that the arrow keys go through (public/plans-memory-view.js). A row
+// The rows of the Notes page that the arrow keys go through (public/plans-memory-view.js). A row
 // out of view is not laid out, so asking each whether it is seen made a layout for each.
 
 const test = require('node:test');

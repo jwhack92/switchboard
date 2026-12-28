@@ -1,10 +1,10 @@
 'use strict';
-// What the Memory tab shows for what main answered (public/note-list.js): sections, groups and words.
+// What the Notes page shows for what main answered (public/note-list.js): sections, groups and words.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
-const { noteSections, leftOutText } = require('../public/note-list');
+const { noteSections, rowName, noteView, NOTE_KINDS, leftOutText } = require('../public/note-list');
 
 const file = (name, more) => ({ path: '/kb/' + name, rel: name, title: name, modified: '2026-01-01T00:00:00.000Z', ...more });
 const kb = (files, more) => ({ path: '/kb', name: 'kb', state: 'ok', error: '', leftOut: { more: false, large: 0, links: 0, unread: 0 }, files, ...more });
@@ -13,6 +13,15 @@ const handoffs = (files, more) => ({ state: 'ok', error: '', older: 0, large: 0,
 const notes = (folders, more) => ({ reading: false, dead: [], folders, handoffs: handoffs([]), ...more });
 const shape = (sections) => sections.map((s) => [s.title, s.groups.map((g) => [g.label, g.count, g.isOpen])]);
 const none = () => undefined;
+
+test('the row of a handoff begins with what it is about', () => {
+  const name = (title, kind = 'handoff') => rowName(kind, title);
+  for (const before of ['Handoff: ', 'Handoff from session 1a2b3c4d: ', 'Handoff from session 1a2b3c4d (paint-the-pier): ', 'Handoff from session 1a2b3c4d (paint the pier), ', 'Handoff \u2014 ']) {
+    assert.equal(name(`${before}Paint the pier: the left side`), 'Paint the pier: the left side', before);
+  }
+  for (const title of ['Handoffs are read twice', 'Handoff', 'Handoff: ', 'Paint: the pier', 'handoff-of-monday.md']) assert.equal(name(title), title);
+  assert.equal(name('Handoff: how it works', 'kb'), 'Handoff: how it works');
+});
 
 test('the projects as before, then a group for each folder, then the handoffs', () => {
   const sections = noteSections({ memory, notes: notes([kb([file('a.md')])], { handoffs: handoffs([file('h.md', { project: 'w/app' })]) }), openState: none });
@@ -43,8 +52,92 @@ test('every state is said in words', () => {
   assert.match(said({ notes: notes([]) }), /No handoff/);
   assert.match(said({ notes: notes([], { handoffs: handoffs([], { state: 'failed', error: 'EACCES' }) }) }), /could not be read/);
   assert.match(said({ notes: notes([], { handoffs: handoffs([file('h.md')], { older: 12 }) }) }), /12 older/);
-  assert.match(said({ memory: { global: { files: [] }, projects: [] }, notes: notes([]) }), /No agent files yet/);
+  assert.match(said({ memory: { global: { files: [] }, projects: [] }, notes: notes([]) }), /No memory files yet/);
   assert.match(said({ memory: 'failed', notes: 'failed' }), /could not be read.*could not be read/);
+});
+
+// ---- What a kind shows ----
+
+const day = (n) => `2026-01-0${n}T00:00:00.000Z`;
+const world = () => ({
+  memory: { global: { files: [{ filePath: '/g/CLAUDE.md', filename: 'CLAUDE.md', modified: day(1) }] },
+    projects: [{ folder: '-w-app', shortName: 'w/app', files: [{ filePath: '/m/n.md', filename: 'n.md', modified: day(5) }, { filePath: '/s/SKILL.md', filename: 'SKILL.md', name: 'paint', modified: day(2) }] },
+      { folder: '-w-app2', shortName: 'w/again', files: [{ filePath: '/m/n.md', filename: 'n.md', modified: day(5) }] }] },
+  plans: [{ filename: 'calm-red-boat.md', path: '/p/calm-red-boat.md', title: 'Build a pier', modified: day(4) }],
+  notes: notes([kb([file('sub/a.md', { title: 'Tides', modified: day(3) })])], { handoffs: handoffs([file('h.md', { title: 'Paint it', project: 'w/app', modified: day(6) })]) }),
+  openState: none, planWhere: (plan) => (plan.filename === 'calm-red-boat.md' ? 'w/pier' : ''),
+});
+const said = ({ rows }) => rows.map((row) => [row.kind, row.title, row.where]);
+
+test('All is every kind in one list, the newest first, each file once, with its kind and its project', () => {
+  const all = noteView({ kind: 'all', ...world() });
+  assert.deepEqual(said(all), [['handoff', 'Paint it', 'w/app'], ['memory', 'n.md', 'w/app'], ['plan', 'Build a pier', 'w/pier'],
+    ['kb', 'Tides', 'kb/sub'], ['memory', 'paint', 'w/app'], ['memory', 'CLAUDE.md', 'Global']]);
+  assert.deepEqual([all.words, all.left, all.sections], ['', 0, []]);
+  assert.deepEqual(NOTE_KINDS.map((one) => one.label), ['All', 'Memory', 'Plans', 'Handoffs', 'Knowledge']);
+});
+
+test('the first rows only, and how many are left', () => {
+  const { rows, left } = noteView({ kind: 'all', most: 2, ...world() });
+  assert.deepEqual([rows.map((row) => row.title), left], [['Paint it', 'n.md'], 4]);
+  assert.equal(noteView({ kind: 'all', most: 6, ...world() }).left, 0);
+});
+
+test('Plans and Handoffs are lists of their own; Memory and Knowledge keep their groups, without a title over them', () => {
+  const at = (kind) => noteView({ kind, ...world() });
+  assert.deepEqual(said(at('plan')), [['plan', 'Build a pier', 'w/pier']]);
+  assert.deepEqual(said(at('handoff')), [['handoff', 'Paint it', 'w/app']]);
+  assert.deepEqual(shape(at('memory').sections), [['', [['Global', 1, true], ['w/app', 2, true], ['w/again', 1, true]]]]);
+  assert.deepEqual(shape(at('kb').sections), [['', [['kb', 1, true]]]]);
+  assert.deepEqual([at('memory').rows, at('kb').rows], [[], []]);
+});
+
+test('All waits until every kind is there; one that failed is said, and the others are listed', () => {
+  for (const late of ['memory', 'plans', 'notes']) assert.deepEqual([noteView({ kind: 'all', ...world(), [late]: null })].map((v) => [v.rows.length, v.words]), [[0, 'Loading…']], late);
+  const reading = world();
+  reading.notes.handoffs.state = 'loading';
+  assert.equal(noteView({ kind: 'all', ...reading }).words, 'Loading…', 'the handoffs would come on top a moment later');
+  assert.equal(noteView({ kind: 'plan', ...world(), memory: null, notes: null }).rows.length, 1, 'the plans wait for the plans only');
+  const failed = noteView({ kind: 'all', ...world(), notes: 'failed' });
+  assert.match(failed.words, /handoffs could not be read/);
+  assert.equal(failed.rows.length, 4);
+  assert.match(noteView({ kind: 'plan', ...world(), plans: 'failed' }).words, /plans could not be read/);
+});
+
+test('All says which handoffs or knowledge folders could not be read, and lists the others', () => {
+  const words = (more) => {
+    const all = world();
+    more(all.notes);
+    const view = noteView({ kind: 'all', ...all });
+    assert.ok(view.rows.length);
+    return view.words;
+  };
+  assert.equal(words(() => {}), '');
+  assert.equal(words((n) => { n.handoffs = handoffs([], { state: 'failed', error: 'EPERM' }); }), 'The handoffs could not be read: EPERM.');
+  assert.equal(words((n) => { n.folders[0].state = 'missing'; }), 'The knowledge folder \u201ckb\u201d was not found.');
+  assert.equal(words((n) => { Object.assign(n.folders[0], { state: 'failed', error: 'its drive or share does not answer' }); }), 'The knowledge folder \u201ckb\u201d could not be read: its drive or share does not answer.');
+  assert.equal(words((n) => { n.folders[0].state = 'loading'; }), '');
+});
+
+test('an empty kind says so', () => {
+  const nothing = { memory: { global: { files: [] }, projects: [] }, plans: [], notes: notes([]), openState: none };
+  const words = (kind) => { const view = noteView({ kind, ...nothing }); return view.words || view.sections[0].words; };
+  assert.match(words('all'), /No notes yet/);
+  assert.match(words('memory'), /No memory files yet/);
+  assert.match(words('plan'), /No plans yet/);
+  assert.match(words('handoff'), /No handoff was written yet/);
+  assert.match(words('kb'), /No knowledge folder was chosen yet/);
+});
+
+test('a search goes through every kind; a kind shows its own hits, and says when only others have some', () => {
+  const find = (kind, ids, more) => noteView({ kind, ...world(), search: { query: 'tide', ids: new Set(ids), ...more } });
+  assert.deepEqual(find('all', ['/p/calm-red-boat.md', '/m/n.md', '/kb/h.md']).sections.map((s) => [s.source, s.groups[0].label]),
+    [['Memory', 'w/app'], ['Plan', 'Plans'], ['Handoff', 'Handoffs']]);
+  assert.deepEqual(shape(find('plan', ['/p/calm-red-boat.md', '/m/n.md']).sections), [['', [['Plans', 1, true]]]]);
+  const none = find('kb', ['/m/n.md', '/p/calm-red-boat.md']);
+  assert.deepEqual([none.sections, none.words, none.others], [[], 'Nothing found in Knowledge for “tide”.', 2]);
+  assert.equal(find('kb', []).others, 0);
+  assert.match(find('plan', [], { failed: true }).sections[0].words, /could not be searched/);
 });
 
 test('what was left out', () => {
@@ -59,7 +152,7 @@ test('a search shows the hits of every source, open, with the name of the source
   const search = (ids, more) => noteSections({ memory, notes: all, openState: () => false, search: { query: 'tide', ids: new Set(ids), ...more } });
   const sections = search(['/m/n.md', '/kb/sub/b.md', '/kb/h.md']);
   assert.deepEqual(shape(sections), [['', [['w/app', 1, true]]], ['Knowledge', [['kb', 1, true]]], ['', [['Handoffs', 1, true]]]]);
-  assert.deepEqual(sections.map((s) => s.source), ['Agent file', 'Knowledge', 'Handoff']);
+  assert.deepEqual(sections.map((s) => s.source), ['Memory', 'Knowledge', 'Handoff']);
   assert.match(search([])[0].words, /Nothing found for .tide/);
   assert.equal(noteSections({ memory, notes: all, openState: none, search: { query: 'ti', ids: new Set() } })[0].words, 'Nothing found for “ti”.', 'one or two letters are searched like any others');
   assert.match(search([], { failed: true })[0].words, /could not be searched/);

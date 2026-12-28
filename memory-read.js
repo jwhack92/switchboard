@@ -7,32 +7,37 @@
 // preview, could then read every CLAUDE.md, plan and note on the machine.
 // Its write twin `save-memory` was already contained to memoryPaths, the set
 // main seeds from its own Memory scan (memory-index.js); the
-// read now asks the same set. Only the Memory tab calls it (openMemory, whose
+// read now asks the same set. Only the Notes page calls it (openMemory, whose
 // items come from that scan); the Projects view's side cards read through
 // `read-project-side-file`, by project id.
 //
 // Pure: no Electron, no side effect on load. The guard is handed in, so main
 // passes memoryPaths.allows and tests a stub.
 
+const fs = require('fs');
 const path = require('path');
 const { readTextFile } = require('./text-file');
 
 /**
  * readMemoryFile(filePath, { allows, readFile, log }) -> { content, notUtf8 }
- *   What readTextFile answers, or an empty text when it is not a .md the guard
- *   allows, or cannot be read. `missing: true` when the file is gone, so that
- *   the page does not offer an empty editor for it. A refusal writes one warn
+ *   What readTextFile answers, or an empty text with `error` when it is not a .md
+ *   the guard allows, or cannot be read. `missing: true` when there is no such file.
+ *   `unlisted: true` with the error of one the guard does not allow.
+ *   After a start of the app the guard does not know one that was deleted before.
+ *   Never the empty text alone: the page would take it for what the file holds, and
+ *   put it in the place of text that was typed there. A refusal writes one warn
  *   naming the resolved path. Never throws.
  */
 function readMemoryFile(filePath, { allows, readFile = readTextFile, log } = {}) {
   const nothing = { content: '' };
-  if (typeof filePath !== 'string' || !filePath) return nothing;
+  const refused = { ...nothing, unlisted: true, error: 'This file is not in the list of notes. Read the list again with F5, and open the file from there.' };
+  if (typeof filePath !== 'string' || !filePath) return refused;
   let resolved;
-  try { resolved = path.resolve(filePath); } catch { return nothing; }
-  if (!resolved.endsWith('.md')) return nothing;
+  try { resolved = path.resolve(filePath); } catch { return refused; }
+  if (!resolved.endsWith('.md')) return refused;
   if (!allows(resolved)) {
     try { log.warn(`[memory] refused a read of a file the memory list does not hold: ${resolved}`); } catch { /* a log that fails must not fail the read */ }
-    return nothing;
+    return fs.existsSync(resolved) ? refused : { ...nothing, missing: true };
   }
   try {
     return readFile(resolved);

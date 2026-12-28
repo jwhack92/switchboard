@@ -4,6 +4,7 @@
 // card-texts.js): the same switch, model and pause, and it counts among the same texts of an hour and the same cost.
 //
 // Nothing is written unless a page asks, and only when something was said in the folder since the last text.
+// The overview of all projects (public/projects-overview.js) asks for many at once, and that only reads what is kept.
 //
 //   folder-text-words.js      what is sent, and what is read out of the answer
 //   session-standing-read.js  what was said last in a session, read by the thread of session-files.js
@@ -20,6 +21,10 @@ const MOST_KEPT = 60;                  // folders
 const APART_MS = 5 * 60_000;           // between two texts of one folder
 const MOST_READ = 5;                   // sessions whose last words go in
 const MOST_ASKED = 200;                // sessions of a page whose own text is asked for
+const MOST_FOLDERS = 300;              // of one overview
+const FEW_MOST = 5;                    // new texts in FEW_MS for the overviews of all windows together: at most $0.02 an hour with Haiku
+const FEW_MS = 10 * 60_000;
+const WAIT_MS = 60_000;                // for the overviews, while one of theirs is written, and after one that could not be sent
 const MOST_WORDS = 3;                  // sessions whose last words stand there without a text
 const WORDS_CHARS = 220;
 const HANDOFF_BYTES = 256 * 1024;
@@ -66,6 +71,9 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
   let texts = new Map();
   try { texts = new Map(keptTexts(load())); } catch (err) { log.error('[folder-texts] not read:', err.message); }
   const looks = new Set();   // keys of folders whose text is being written
+  let few = [];              // when a text of an overview went to Claude
+  let isFewWritten = false;  // one is being written for an overview, or waits for its turn: no other one is begun
+  let heldTillMs = 0;        // none could be sent for an overview: not before this
   const failed = new Map();  // key → the words a text could not be made of: only newer ones are tried
 
   const shown = (key) => {
@@ -94,9 +102,17 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
     return { ok: true, isOn: isOn(), text: isOn() ? shown(one.key) : null, cards, isWriting: looks.has(one.key) };
   }
 
+  /** What is there already of many folders, in their order. Nothing is read or written for it. */
+  function states(data) {
+    const folders = (Array.isArray(data?.folders) ? data.folders : []).slice(0, MOST_FOLDERS);
+    return { ok: true, isOn: isOn(), folders: folders.map((of) => { const { text = null, cards = {}, isWriting = false } = state(of); return { text, cards, isWriting }; }) };
+  }
+
   /**
    * Reads the last words of the folder, and has a text written when they are newer than the last one. ids: its
-   * sessions, the one used last first. → { ok, words: [{ id, said }], isWriting }. The text comes as 'folder-text'.
+   * sessions, the one used last first. mayWrite false: it only reads; 'few': it asks for many folders, see FEW_MOST.
+   * → { ok, words: [{ id, said }], isWriting }, for 'few' with fullTillMs: until then no more are begun, or 0.
+   * The text comes as 'folder-text' { folder, how, text, fullTillMs }, how as of write().
    */
   async function look(data) {
     const one = asked(data);
@@ -107,14 +123,31 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
     const sessions = read.filter((session) => session.pieces?.length);
     const words = sessions.map(({ id, pieces }) => ({ id, said: cleaned(pieces.findLast(({ who }) => who !== 'user')?.text || '', WORDS_CHARS) }))
       .filter(({ said }) => said).slice(0, MOST_WORDS);
-    if (sessions.length && isOn() && !looks.has(one.key) && isDue(one.key, sessions)) {
+    const isFew = data.mayWrite === 'few';
+    if (data.mayWrite !== false && !(isFew && fullTill()) && sessions.length && isOn() && !looks.has(one.key) && isDue(one.key, sessions)) {
       looks.add(one.key);
-      write(one, sessions).catch((err) => { log.warn(`[folder-texts] ${err.message}`); return 'failed'; }).then((how) => {
+      if (isFew) isFewWritten = true;
+      const onStart = () => { if (isFew) few.push(now()); };
+      write(one, sessions, onStart).catch((err) => { log.warn(`[folder-texts] ${err.message}`); return 'failed'; }).then((how) => {
         looks.delete(one.key);
-        registry.broadcast('folder-text', { folder: one.folder, how, text: isOn() ? shown(one.key) : null });
+        if (isFew) isFewWritten = false;
+        if (isFew && how === 'held') heldTillMs = now() + WAIT_MS;
+        registry.broadcast('folder-text', { folder: one.folder, how, text: isOn() ? shown(one.key) : null, fullTillMs: fullTill() });
       });
     }
-    return { ok: true, words, isWriting: looks.has(one.key) };
+    return { ok: true, words, isWriting: looks.has(one.key), ...(isFew && { fullTillMs: fullTill() }) };
+  }
+
+  /**
+   * Until when no text is begun for an overview, or 0. One at a time: card-texts.js lets only one wait, and with
+   * more than one on the way nobody knew how many of them count. Set back, the clock makes no room and holds nothing up.
+   */
+  function fullTill() {
+    const nowMs = now();
+    few = few.map((ms) => Math.min(ms, nowMs)).filter((ms) => nowMs - ms < FEW_MS);
+    if (few.length >= FEW_MOST) return few[0] + FEW_MS;
+    if (isFewWritten) return nowMs + WAIT_MS;
+    return heldTillMs > nowMs && heldTillMs <= nowMs + WAIT_MS ? heldTillMs : 0;
   }
 
   const newestOf = (sessions) => Math.max(...sessions.map(({ wordsMs }) => Number(wordsMs) || 0));
@@ -125,8 +158,8 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
     return !before || now() - before.atMs >= APART_MS || now() < before.atMs;
   }
 
-  /** → 'written', 'held' (no text may be written now) or 'failed'. */
-  async function write({ key, name }, sessions) {
+  /** → 'written', 'held' (no text may be written now) or 'failed'. onStart(): it goes to Claude. */
+  async function write({ key, name }, sessions, onStart) {
     const newest = newestOf(sessions);
     const ago = (ms) => ageText(ms, now()) || 'some time';
     const left = await handoff(slugOf(sessions[0].id)).catch(() => null);
@@ -136,7 +169,7 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
       sessions: sessions.map(({ id, pieces, wordsMs }) => ({ title: titleOf(id), ago: ago(wordsMs), isWorking: isWorking(id), where: kept(id)?.where || '', pieces })),
       handoff: isTelling ? { ago: ago(left.writtenMs), text: left.text } : null,
     });
-    const answer = await askOther({ rules: RULES, message });
+    const answer = await askOther({ rules: RULES, message, onStart });
     if (answer.error) return ['held', 'stopped'].includes(answer.error) ? 'held' : 'failed';
     const text = readText(answer.text);
     if (!text) {
@@ -149,9 +182,10 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
   }
 
   return {
-    state, look,
+    state, states, look,
     registerIpc(ipcMain) {
       ipcMain.handle('folder-text', (_event, data) => state(data));
+      ipcMain.handle('folder-texts', (_event, data) => states(data));
       ipcMain.handle('folder-text-look', (_event, data) => look(data));
     },
   };

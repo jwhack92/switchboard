@@ -4,13 +4,6 @@
 const searchRank = () => (typeof require === 'function' ? require('./search-rank') : SearchRank);
 const searchCount = (n) => n.toLocaleString('en-US');
 
-/** These things as a search ranks them. idOf(thing); ids: the best first. What is not in it comes last. */
-function bestFirst(things, idOf, ids) {
-  const place = new Map(ids.map((id, i) => [id, i]));
-  const placeOf = (thing) => place.get(idOf(thing)) ?? ids.length;
-  return [...things].sort((a, b) => placeOf(a) - placeOf(b));
-}
-
 /**
  * Which of the matching sessions in `projects` to list, because a sidebar with thousands of open
  * rows is slow at every redraw.
@@ -100,7 +93,7 @@ function fillSearchLine(line, text, words) {
   return line;
 }
 
-/** A row of plans or agent files with the place where it matches below it. line: { snippet } or nothing. */
+/** A row of plans or memory files with the place where it matches below it. line: { snippet } or nothing. */
 function withSearchLine(item, line, words) {
   if (!line) return item;
   const el = document.createElement('div');
@@ -150,5 +143,5 @@ function bindSearchPassage(item, session) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { bestFirst, looseText, withSearchLine, searchStatusText, emptyFilterText, pickSearchHits, setSearchPassages, searchMarks, buildSearchPassage, bindSearchPassage };
+  module.exports = { looseText, withSearchLine, searchStatusText, emptyFilterText, pickSearchHits, setSearchPassages, searchMarks, buildSearchPassage, bindSearchPassage };
 }

@@ -68,7 +68,7 @@ test('beside "Where it stands" is from when it is, or what stands there instead'
 const STYLE = { setProperty(name, value) { this[name] = value; }, removeProperty(name) { delete this[name]; }, getPropertyValue(name) { return this[name] || ''; } };
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate); };
 
-function boot({ projects, running = [], said = {}, words = [], text = null, isOn = true, branch = null, kept = new Map() } = {}) {
+function boot({ projects, running = [], said = {}, words = [], text = null, isOn = true, branch = null, changes = null, kept = new Map() } = {}) {
   const page = keyPage();
   const createElement = page.document.createElement.bind(page.document);
   page.document.createElement = (tag) => { const el = createElement(tag); Object.setPrototypeOf(el.style, STYLE); return el; };
@@ -81,25 +81,23 @@ function boot({ projects, running = [], said = {}, words = [], text = null, isOn
   const viewer = page.make('div', { id: 'folder-viewer' });
   viewer.style.display = 'none';
   const list = page.make('div', { id: 'sidebar-content' });
-  const tab = page.make('button', { className: 'sidebar-tab' });
-  tab.setAttribute('data-tab', 'projects');
-  tab.hidden = true;
   const split = page.make('div', { id: 'terminal-split' });
   const [handle, panel] = [page.make('div', { parent: split }), page.make('div', { parent: split, id: 'file-panel' })];
   const h = { ...page, viewer, list, split, panel, did: [], sent: {}, asked: [], canGoBack: true, frames: [], state: { ok: true, isOn, text, cards: said, isWriting: false }, words };
   Object.assign(window, {
-    SidebarModel, ActiveModel, FolderPageModel: Model,
+    SidebarModel, ActiveModel, FolderPageModel: Model, ChangesPageModel: require('../public/changes-page-model'), ChangesPage: { open: async (at) => h.did.push(['changes', at]) },
     getSelection: () => h.selected || '',
     StartBox: { forFolder: (at, name) => { const root = page.make('div', { parent: null }); const field = page.make('textarea', { parent: root, className: 'field' }); h.did.push(`field ${at} ${name}`); return { root, field, refresh() {}, leave: () => h.did.push(`field left ${at}`) }; } },
     api: {
       folderText: async (of) => { h.asked.push(['text', of]); return structuredClone(h.state); }, folderTextLook: async (of) => { h.asked.push(['look', of]); return { ok: true, words: h.words, isWriting: !!h.writes }; },
       onFolderText: (fn) => { h.sent.text = fn; }, onCardText: (fn) => { h.sent.card = fn; }, sessionBranch: async (id) => { h.asked.push(['branch', id]); return branch; },
+      folderChanges: async (at) => { h.asked.push(['changes', at]); return changes; },
       searchSessionIds: async (query, all) => { h.asked.push(['search', query, all]); return h.hits || []; }, leaveSearch() {},
     },
   });
   const terminalArea = page.make('div');
   const ctx = vm.createContext({
-    ...page.globals, window, document, console, Date, structuredClone, setTimeout: (fn) => { h.timer = fn; return 1; }, clearTimeout() {}, setInterval() {}, localStorage: { getItem: (key) => kept.get(key), setItem: (key, value) => kept.set(key, value) }, CSS: { escape: (text) => text },
+    ...page.globals, window, document, console, Date, structuredClone, setTimeout: (fn) => { h.timer = fn; return 1; }, clearTimeout() {}, setInterval() {}, CSS: { escape: (text) => text },
     requestAnimationFrame: (fn) => h.frames.push(fn), cachedProjects: projects, cachedAllProjects: projects, activeSessionId: 'live', activeTab: 'sessions',
     sessionMap: new Map(projects.flatMap((one) => one.sessions).map((one) => [one.sessionId, one])), sessionSignals: new Map(running.map((id) => [id, { busySinceMs: NOW - 5 * 60000 }])),
     placeholder: page.make('div'), terminalArea, SessionChains: { nameOf: (one) => one.t || one.sessionId, rowOf: (id) => id }, SidebarModel,
@@ -191,6 +189,18 @@ test('Escape and the same way again lead back; opened first of all it closes', a
   assert.equal(h.page.folderNow(), null);
 });
 
+test('given back by the settings it takes no turn: what is being opened still comes to the front', async () => {
+  const h = boot({ projects: harbor() });
+  let turns = 0;
+  h.ctx.takeViewTurn = () => { turns += 1; };
+  await h.open('C:/w/harbor');
+  h.document.activeElement = h.document.body;
+  h.page.showAgain();
+  assert.deepEqual([turns, h.page.folderNow(), h.document.activeElement.className], [1, 'C:/w/harbor', 'field']);
+  h.page.show('C:/w/pier');
+  assert.equal(turns, 2);
+});
+
 test('another folder takes the place of the first: the history is told, and each keeps its field', async () => {
   const h = boot({ projects: harbor() });
   await h.open('C:/w/harbor');
@@ -267,16 +277,31 @@ test('Git stands there for a repository, asked of a session of the folder itself
   assert.ok(h.did.includes('Git history of harbor'));
 });
 
-test('the name on a card leads to the page and opens no session; the band beside it is the card', async () => {
+test('what is not committed stands there with its number, and leads to the page Changes; without any there is nothing', async () => {
+  const h = boot({ projects: harbor(), changes: { id: 'folder:C:/w', path: 'C:/w', count: 3 } });
+  await h.open('C:/w/harbor');
+  assert.deepEqual(h.asked.find(([what]) => what === 'changes'), ['changes', 'C:/w/harbor']);
+  assert.equal(h.button('Changes').textContent, 'Changes (3 files)');
+  h.button('Changes').click();
+  assert.deepEqual(structuredClone(h.did.find(([what]) => what === 'changes')), ['changes', { projectId: 'folder:C:/w', folderPath: 'C:/w' }]);
+  for (const changes of [null, { id: 'folder:C:/w', path: 'C:/w', count: 0 }]) {
+    const clean = boot({ projects: harbor(), changes });
+    await clean.open('C:/w/harbor');
+    assert.ok(clean.all('button').filter((one) => !one.textContent).every((one) => one.hidden));
+    assert.equal(clean.button('Changes'), undefined);
+  }
+});
+
+test('the name of a project on top leads to its page, and what is around it does not hear that', async () => {
   const h = boot({ projects: harbor() });
-  const card = h.make('div', { parent: h.list });
-  card.onclick = () => h.did.push('card');
-  const goes = h.make('button', { parent: card, className: 'card-project' });
+  const head = h.make('div', { parent: h.list, className: 'top-head' });
+  head.onclick = () => h.did.push('head');
+  const goes = h.make('button', { parent: head, className: 'card-project' });
   goes.dataset.project = 'C:/w/harbor';
   goes.click();
-  assert.deepEqual([h.page.folderNow(), h.did.includes('card')], ['C:/w/harbor', false]);
-  card.click();
-  assert.ok(h.did.includes('card'));
+  assert.deepEqual([h.page.folderNow(), h.did.includes('head')], ['C:/w/harbor', false]);
+  head.click();
+  assert.ok(h.did.includes('head'));
 });
 
 test('a folder that was never used has its field and no search', async () => {
@@ -297,22 +322,6 @@ test('the quick switcher has one page for each folder, not for its worktrees and
 
 // --- Around it ---
 
-test('the tab Projects is there once a project was made by hand, and is not taken away from who looks at it', () => {
-  const kept = new Map();
-  const start = () => { const h = boot({ projects: harbor(), kept }); return { h, tab: h.document.querySelector('.sidebar-tab'), show: h.page.showProjectsTab }; };
-  let { h, tab, show } = start();
-  show(false);
-  assert.equal(tab.hidden, true);
-  show(true);
-  assert.equal(tab.hidden, false);
-  ({ h, tab, show } = start());
-  assert.equal(tab.hidden, false, 'at once in the next window');
-  h.ctx.activeTab = 'projects';
-  show(false);
-  assert.equal(tab.hidden, false);
-  assert.equal(start().tab.hidden, true, 'the next window has it no more');
-});
-
 test('main says which folder is for temporary things, but not when its own data is in there', () => {
   const temp = path.join(path.sep, 'x', 'Temp');
   const source = cut('preload.js', '  tempFolder: ', '\n\n  // App version');
@@ -332,4 +341,10 @@ test('the history of places and the title of the window know the page', () => {
     document, FolderPage, WINDOW_NAME_MAX: 60, WINDOW_TITLE_END: ' \u2013 Switchboard', activeSessionId: null, listedFolderName: (folder) => folder.slice(1), isViewShown: () => false, projectViewer: off } });
   title.showWindowTitle();
   assert.equal(document.title, 'w/harbor \u2013 Switchboard');
+});
+
+test('what was never used has no time, and is not of 1970', () => {
+  const { agoText } = require('../public/folder-page-model');
+  const now = Date.parse('2026-12-27T20:00:00Z');
+  assert.deepEqual([0, null, now - 5 * 60_000].map((ms) => agoText(ms, now)), ['', '', '5m ago']);
 });

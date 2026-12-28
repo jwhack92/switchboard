@@ -1,5 +1,5 @@
 'use strict';
-// The knowledge folders and handoffs of the Memory tab (knowledge-index.js) on real files: what is
+// The knowledge folders and handoffs of the Notes page (knowledge-index.js) on real files: what is
 // listed, which files a pass reads and writes, what may be read, and what a removed folder leaves.
 
 const test = require('node:test');
@@ -49,13 +49,25 @@ function setup(t, overrides = {}) {
   return { h, index };
 }
 
+/**
+ * The clock stands still until a test moves it, but not for the rests of the writer after a write that took
+ * a while: on a slow computer the test would wait for ever for one of those. They are the only ones as short.
+ */
+function stopClock(t) {
+  const real = setTimeout;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const still = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (run, ms, ...rest) => (ms < 1000 ? real : still)(run, ms, ...rest));
+}
+
 test('a pass lists and indexes the notes; the next one touches only what changed', async (t) => {
   const { h, index } = setup(t);
   const a = h.write('kb/a.md', '# Alpha\n[[beta]] [[none]]');
   const b = h.write('kb/sub/b.md', '---\nname: beta\n---\ntext');
   h.write('claude/plans/p.md', 'plan');
   assert.deepEqual(index.list().folders.map((f) => f.state), ['loading']);
-  assert.deepEqual(await h.pass(), [a, b]);
+  assert.deepEqual(await h.pass(), [a, b, 'p.md'].sort());
+  h.rows.delete('p.md');
   const { folders: [folder], dead, reading } = index.list();
   assert.equal(reading, false);
   assert.deepEqual([folder.path, folder.name, folder.state], [h.at('kb'), 'kb', 'ok']);
@@ -171,10 +183,13 @@ test('handoffs: the title, the project, the date, and search rows of their own t
     { session_id: 's1', path: one, written_at: '2026-01-01T00:00:00Z', consumed_by: 's2' },
     { session_id: 's2', path: two, written_at: '2026-01-02T00:00:00Z' }] }));
   await h.pass();
-  assert.deepEqual(index.list().handoffs.files, [{ path: two, rel: 'two.md', title: 'two.md', project: 'name of -w-app', modified: '2026-01-02T00:00:00.000Z' }]);
+  assert.deepEqual(index.list().handoffs.files, [
+    { path: two, rel: 'two.md', title: 'two.md', project: 'name of -w-app', modified: '2026-01-02T00:00:00.000Z' },
+    { path: one, rel: 'one.md', title: 'First one', project: 'name of -w-app', modified: '2026-01-01T00:00:00.000Z' }]);
+  assert.deepEqual([...index.followedHandoffs()], [one], 'which the graph leaves out');
   assert.equal(h.rows.get(two).type, 'handoff');
   assert.equal((await index.read(two)).kind, 'handoff');
-  assert.equal((await index.read(one)).ok, false);
+  assert.equal((await index.read(one)).content, '# First one');
 });
 
 test('a long note is in the index in parts that overlap, and a shorter text takes the extra parts away', async (t) => {
@@ -236,7 +251,7 @@ test('memory notes take part in the links, and a change of theirs is told', asyn
 });
 
 test('the watch: a note, a list of handoffs or a folder starts a pass; other files do not', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   const { h, index } = setup(t);
   await h.pass();
   h.write('kb/new.md');
@@ -256,7 +271,7 @@ test('the watch: a note, a list of handoffs or a folder starts a pass; other fil
 });
 
 test('the watch: a folder with a dot in its name counts too, also the watched one itself', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   const { h, index } = setup(t, { platform: 'linux' });
   h.folders = [h.at('v1.2')];
   const a = h.write('v1.2/a.md');
@@ -282,7 +297,7 @@ test('the watch: a folder with a dot in its name counts too, also the watched on
 });
 
 test('the watch: a folder that is deleted is no longer watched, and is again when it is back', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   const { h, index } = setup(t);
   const kb = h.at('kb');
   h.write('kb/a.md');
@@ -328,10 +343,235 @@ test('one changed file is told once, so the page draws its list once', async (t)
   const { h } = setup(t);
   for (let i = 0; i < 60; i++) h.write(`kb/${i}.md`);
   await h.pass();
-  assert.equal(h.told.length, 2, 'of many files the names come first');
+  assert.ok(h.told.length > 1, 'of many files the page hears before the search has all of them');
   h.write('kb/3.md', '# Other title');
   await h.pass();
   assert.equal(h.told.length, 1);
+});
+
+const slowly = (h, ms) => (rows) => {
+  const from = performance.now();
+  while (performance.now() - from < ms);
+  for (const r of rows) { h.rows.set(r.id, r); h.written.push(r.id); }
+};
+const until = async (is) => { for (let i = 0; i < 2000 && !is(); i++) await new Promise((r) => { setTimeout(r, 2); }); assert.ok(is(), String(is)); };
+
+test('while the search is brought up to date for the first time, what is new is on the page at once', async (t) => {
+  let writeRows;
+  const { h, index } = setup(t, { writeRows: (rows) => writeRows(rows) });
+  writeRows = slowly(h, 8);
+  for (let i = 0; i < 80; i++) h.write(`claude/handoffs/${i}.md`, `# Handoff ${i}`, new Date(1.7e12 + i));
+  const done = index.refresh();
+  await until(() => h.written.length > 1);
+  assert.equal(h.written[0], h.at('claude/handoffs/79.md'), 'the newest is written first');
+  assert.ok(index.list().handoffs.files.every((f) => f.title.startsWith('Handoff ')), 'all have their titles');
+  assert.deepEqual([index.isReading(), index.isListing()], [true, false], 'the search has not all of them, and the links have');
+
+  h.told = [];
+  index.memoryRows([{ id: '/m/CLAUDE.md', title: 'app CLAUDE.md', body: 'x' }]);
+  await index.memoryPassed();
+  assert.deepEqual(h.told, [{ memory: true }]);
+  const late = h.write('claude/handoffs/late.md', '# Late one');
+  h.told = [];
+  index.refresh();
+  await until(() => h.told.length);
+  assert.equal(index.list().handoffs.files[0].title, 'Late one');
+  await until(() => h.rows.has(late));
+  assert.ok(h.written.length < 60, `${h.written.length} of 81 are written`);
+  assert.equal(index.isReading(), true);
+  await done;
+  await index.settled();
+  assert.deepEqual([h.rows.size, h.written.length, index.isReading()], [81, 81, false], 'each once');
+});
+
+test('texts that are too many to be held are read again when their turn comes', async (t) => {
+  const { h, index } = setup(t);
+  for (let i = 0; i < 6; i++) h.write(`kb/${i}.md`, `# Long ${i}\n${'word '.repeat(370000)}end${i}`);
+  await h.pass();
+  assert.equal(index.isReading(), false);
+  for (let i = 0; i < 6; i++) assert.ok([...h.rows.values()].some((r) => r.id.startsWith(h.at(`kb/${i}.md`)) && r.body.endsWith(`end${i}`)), String(i));
+});
+
+test('a knowledge folder that is slow holds up neither the handoffs nor the plans', async (t) => {
+  let answer;
+  const { h, index } = setup(t, { reachable: (paths) => new Promise((resolve) => { answer = () => resolve(paths); }) });
+  h.write('kb/a.md', '# Alpha');
+  h.write('claude/handoffs/one.md', '# First one');
+  h.write('claude/plans/p.md', '# Pier');
+  const done = index.refresh();
+  await until(() => h.told.length && h.rows.size === 2);
+  const { handoffs, folders: [folder] } = index.list();
+  assert.deepEqual([handoffs.state, handoffs.files[0].title, folder.state], ['ok', 'First one', 'loading']);
+  assert.deepEqual([h.told[0].plans, index.isReading(), index.isListing()], [true, true, true]);
+  answer();
+  await done;
+  assert.deepEqual([index.list().folders[0].files[0].title, index.isReading()], ['Alpha', false]);
+});
+
+test('plans that come, change and go are told, also when their folder is made later', async (t) => {
+  stopClock(t);
+  const { h, index } = setup(t, { watch: (dir, options, cb) => {
+    if (!fs.existsSync(dir)) throw Object.assign(new Error('none'), { code: 'ENOENT' });
+    h.watched.set(dir, cb);
+    return Object.assign(new EventEmitter(), { close: () => h.watched.delete(dir) });
+  } });
+  const plans = h.at('claude/plans');
+  await h.pass();
+  assert.ok(!h.watched.has(plans));
+  h.write('claude/plans/a.md', '# One');
+  h.told = [];
+  t.mock.timers.tick(60000);
+  await index.settled();
+  assert.ok(h.watched.has(plans));
+  assert.deepEqual([h.told, h.rows.get('a.md').title], [[{ memory: false, plans: true }], 'One']);
+  const event = async (type, name) => { h.told = []; h.watched.get(plans)(type, name); t.mock.timers.tick(2000); await index.settled(); return h.told; };
+  h.write('claude/plans/a.md', '# Other');
+  assert.deepEqual(await event('change', 'a.md'), [{ memory: false, plans: true }]);
+  assert.deepEqual([(await index.plans()).map((p) => p.title), h.rows.get('a.md').title], [['Other'], 'Other']);
+  assert.deepEqual(await event('change', 'a.md'), [], 'nothing is different');
+  fs.rmSync(h.at('claude/plans/a.md'));
+  assert.deepEqual(await event('rename', 'a.md'), [{ memory: false, plans: true }]);
+  assert.deepEqual([await index.plans(), h.rows.size], [[], 0]);
+});
+
+/** Until it is so, with the clock standing still. */
+// By the clock, not by how many turns: a busy computer needs many more of them to read the long notes.
+const turns = async (is) => { for (const from = performance.now(); performance.now() - from < 30000 && !is();) await new Promise(setImmediate); assert.ok(is(), String(is)); };
+
+/** Six notes of which the texts are too many to be held, so that the writer reads some again: those are for `again` (path) => nothing, or what the disk says. */
+async function readAgain(t, h, again, count = 6) {
+  const real = fs.promises.open;
+  const seen = new Set();
+  t.mock.method(fs.promises, 'open', async (file, ...rest) => {
+    const answer = seen.has(file) ? again(file) : undefined;
+    seen.add(file);
+    return answer ? answer : real.call(fs.promises, file, ...rest);
+  });
+  for (let i = 0; i < count; i++) h.write(`kb/${i}.md`, `# Long ${i}\n${'word '.repeat(370000)}`, new Date(1.7e12 + i));
+}
+const isIn = (h, i) => h.rows.has(h.at(`kb/${i}.md`));
+const LONG = [0, 1, 2, 3, 4, 5];
+
+test('a note that is locked when its search rows are written is said to be missing, and is there a minute later', async (t) => {
+  stopClock(t);
+  const { h, index } = setup(t);
+  let isLocked = true;
+  await readAgain(t, h, () => isLocked && Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' })));
+  const minute = async () => { h.told = []; t.mock.timers.tick(60000); await index.settled(); await turns(() => true); };
+  index.refresh();
+  await turns(() => LONG.filter((i) => isIn(h, i)).length === 4 && h.errors.length === 2);
+  await index.settled();
+  assert.deepEqual([index.isReading(), index.list().reading, index.isListing()], [true, true, false], 'the search does not have all');
+  await minute();
+  assert.deepEqual([h.told, index.isReading()], [[], true], 'still locked: no page asks again for that');
+  isLocked = false;
+  await minute();
+  await index.settled();
+  assert.deepEqual([LONG.filter((i) => isIn(h, i)), h.told, index.isReading()], [LONG, [{ memory: false }], false]);
+});
+
+for (const [how, overrides] of [['is known not to answer', { answers: async () => false }], ['hangs in the middle', {}]]) {
+  test(`a share that ${how} when a note of it is read again does not hold up the others`, async (t) => {
+    stopClock(t);
+    const { h, index } = setup(t, overrides);
+    let asked = 0;
+    await readAgain(t, h, () => { asked++; return new Promise(() => {}); }, 10);
+    index.refresh();
+    await turns(() => [...LONG, 6, 7, 8, 9].filter((i) => isIn(h, i)).length === 4);
+    for (let i = 0; i < 50; i++) await new Promise(setImmediate); // the writer is at one of the other six
+    h.write('claude/handoffs/old.md', '# Old one', new Date(1e12));
+    index.refresh();
+    // From when it is asked, and under a minute in all: after that minute it is tried once more, however few passes there were.
+    let ticks = 0;
+    await turns(() => { if (asked && ticks++ < 500) t.mock.timers.tick(100); return h.rows.has(h.at('claude/handoffs/old.md')); });
+    // The second pass is one more try, when the first one was over before it.
+    assert.ok(overrides.answers ? asked === 0 : asked === 1 || asked === 2, `a look at it for each pass, not for each of its notes: ${asked}`);
+    assert.equal(index.isReading(), true);
+  });
+}
+
+test('plans whose search rows cannot be written do not make the page ask in a circle', async (t) => {
+  let fails = true;
+  const { h, index } = setup(t, { writeRows: (rows) => {
+    const from = performance.now();
+    while (performance.now() - from < 150);
+    if (fails) throw new Error('database is locked');
+    for (const r of rows) h.rows.set(r.id, r);
+  } });
+  await h.pass();
+  h.write('claude/plans/a.md', '# One');
+  h.write('claude/plans/b.md', '# Two');
+  h.told = [];
+  assert.equal(await index.plansReady(), false);
+  await new Promise((r) => { setTimeout(r, 1500); }); // the write ends 0.7 s after the answer
+  await index.settled();
+  assert.deepEqual([h.told, index.isReading()], [[], true]);
+  fails = false;
+  h.write('claude/plans/c.md', '# Three');
+  assert.equal(await index.plansReady(), false, 'it takes longer than a search waits');
+  await until(() => h.told.length);
+  assert.deepEqual([h.rows.size, h.told, await index.plansReady()], [3, [{ memory: false }], true]);
+});
+
+test('plans that failed to be written are tried again by themselves, and then the page is told', async (t) => {
+  stopClock(t);
+  let fails = true;
+  const { h, index } = setup(t, { writeRows: (rows) => { if (fails) throw new Error('disk is full'); for (const r of rows) h.rows.set(r.id, r); } });
+  h.write('claude/plans/a.md', '# One');
+  await h.pass();
+  assert.deepEqual([await index.plansReady(), index.isReading()], [false, true]);
+  fails = false;
+  h.told = [];
+  t.mock.timers.tick(60000);
+  await index.settled();
+  await turns(() => h.told.length);
+  assert.deepEqual([h.rows.size, h.told, index.isReading()], [1, [{ memory: false }], false]);
+});
+
+test('memory rows that cannot be written are told of once, not at each look', async (t) => {
+  const { h, index } = setup(t);
+  await h.pass();
+  const rows = [{ id: '/m/CLAUDE.md', title: 'app CLAUDE.md', body: 'x' }];
+  h.told = [];
+  for (let i = 0; i < 3; i++) { index.memoryRows(rows); await index.memoryPassed(); } // what memory-index.js does when the database refuses them
+  assert.deepEqual(h.told, [{ memory: true }]);
+  index.memoryRows([{ ...rows[0], body: 'other' }]);
+  await index.memoryPassed();
+  assert.equal(h.told.length, 2);
+});
+
+test('the search does not say that it has all while a folder chosen during the cleaning is still read', async (t) => {
+  let answer = () => {};
+  const { h, index } = setup(t, { reachable: async (paths) => (paths.some((p) => p.endsWith('slow')) ? new Promise((resolve) => { answer = () => resolve(paths); }) : paths) });
+  for (let i = 0; i < 1500; i++) h.rows.set(`old${i}`, { id: `old${i}`, type: 'kb' });
+  h.write('slow/late.md', '# Late');
+  const deleteRows = h.rows.delete.bind(h.rows);
+  let isChosen = false;
+  h.rows.delete = (id) => { // the first of the old rows goes: just then the user chooses another folder
+    if (!isChosen) { isChosen = true; h.folders = [h.at('slow')]; index.foldersChanged(); }
+    return deleteRows(id);
+  };
+  index.refresh();
+  await until(() => isChosen && ![...h.rows.keys()].some((id) => id.startsWith('old')));
+  await new Promise((r) => { setTimeout(r, 100); });
+  assert.deepEqual([index.isListing(), index.isReading()], [true, true]);
+  answer();
+  await until(() => !index.isReading());
+  assert.ok(h.rows.has(h.at('slow/late.md')));
+});
+
+test('a few notes that are long are listed before the search has them, and it says that they are missing', async (t) => {
+  let isSlow = false;
+  const { h, index } = setup(t, { writeRows: (rows) => { const from = performance.now(); while (isSlow && performance.now() - from < 20); for (const r of rows) h.rows.set(r.id, r); } });
+  await h.pass();
+  isSlow = true;
+  for (let i = 0; i < 3; i++) h.write(`claude/handoffs/${i}.md`, `# Long ${i}\n${'word '.repeat(60000)}`);
+  h.told = [];
+  const done = index.refresh();
+  await until(() => h.told.length);
+  assert.deepEqual([h.rows.size < 3, index.isReading(), index.list().handoffs.files.length], [true, true, 3]);
+  await done;
+  assert.equal(index.isReading(), false);
 });
 
 test('nothing is written or told after close', async (t) => {
@@ -344,6 +584,14 @@ test('nothing is written or told after close', async (t) => {
 });
 
 test('thousands of files: the main thread is free in between', async (t) => {
+  // A busy computer can hold a process up once. What the app itself does is there each time.
+  const each = [];
+  while (each.length < 3 && !(each.at(-1) < 200)) each.push(await longestHold(t));
+  assert.ok(each.at(-1) < 200, `${each.join(', ')} ms`);
+});
+
+/** The longest time in which nothing else had a turn, while thousands of notes are read for the first time. */
+async function longestHold(t) {
   const { h, index } = setup(t);
   for (let i = 0; i < 3000; i++) h.write(`kb/${i % 30}/n${i}.md`, `# Note ${i}\n[[n${i + 1}]] [x](n${i + 30}.md)\n${'text '.repeat(200)}`);
   let longest = 0;
@@ -352,8 +600,8 @@ test('thousands of files: the main thread is free in between', async (t) => {
   await h.pass();
   clearInterval(tick);
   assert.equal(index.list().folders[0].files.length, 3000);
-  assert.ok(longest < 200, `${Math.round(longest)} ms`);
-});
+  return Math.round(longest);
+}
 
 test('a folder on a share that does not answer is not looked at, says so, and is read once it answers', async (t) => {
   let isThere = false;
@@ -407,6 +655,18 @@ test('a file that grows while it is read is not read past the limit', async (t) 
   assert.equal(index.list().folders[0].files[0].error, 'over 2 MB');
 });
 
+test('while many notes are read for the first time, the app has most of the time for itself', async (t) => {
+  const writes = [];
+  const { h } = setup(t, { writeRows: () => { const from = performance.now(); while (performance.now() - from < 15); writes.push([from, performance.now()]); } });
+  for (let i = 0; i < 12; i++) h.write(`kb/${i}.md`);
+  await h.pass();
+  assert.equal(writes.length, 12);
+  for (let i = 1; i < writes.length; i++) {
+    const [from, to] = writes[i - 1], free = writes[i][0] - to;
+    assert.ok(free > 2 * (to - from), `${free} ms free after a write of ${to - from} ms`);
+  }
+});
+
 test('a file that is no text is listed with the reason, and not indexed', async (t) => {
   const { h, index } = setup(t);
   const a = h.write('kb/a.md', Buffer.from([0x89, 0x50, 0, 1, 2, 0xff]));
@@ -417,7 +677,7 @@ test('a file that is no text is listed with the reason, and not indexed', async 
 });
 
 test('while a folder is missing, the others are left alone until it is back', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   const { h, index } = setup(t);
   h.write('kb/a.md');
   h.folders.push(h.at('usb'));
@@ -433,7 +693,7 @@ test('while a folder is missing, the others are left alone until it is back', as
 });
 
 test('a folder that could not be watched is, once it can be, and is looked at then', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   let isFull = true;
   const { h, index } = setup(t, { watch: () => { if (isFull) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return { on() {}, close() {} }; } });
   await h.pass();

@@ -1,11 +1,13 @@
 'use strict';
 
 // A set of its own with `--all`: the active sessions on top of the list (public/active-top.js), with
-// real sessions, clicks and keys. Two are large cards that say what each is at, in the color of
-// their project, with a short bar for the context and for each workflow, and then with the text a
-// model wrote (the stand-in answers it), and what that cost in the View menu, with its switch; six have two lines, and more are rows. The buttons, the key and a
-// search show All, where each is one line, and Esc and Active go back. A card keeps its place while others change
-// and its height whatever its session does, and all of it is there after a restart.
+// real sessions, clicks and keys. Two are large cards that say what each is at, each under the header of
+// its project in its color, with a short bar for the context and for each workflow, and then with the text a
+// model wrote (the stand-in answers it), and what that cost in the View menu, with its switch; six have two
+// lines, and twelve in a low window are rows. The buttons, the key and a search show All, where each is one
+// line, and Esc and Active go back. A card keeps its place while others change and its height whatever its
+// session does, and all of it is there after a reload. Those of one project stand under one header, which has
+// "+" and the menu of the project, and moves with all of them.
 // Alone: npm run smoke -- --active-top
 //
 // All other sets look at the list with this turned off (Page.open in app.js).
@@ -73,9 +75,14 @@ function writeFlow(run, session, i) {
 }
 
 const card = ({ id }) => `#active-top #si-${id}`;
-const CARDS = `[...document.querySelectorAll('#active-top .active-cards > .session-item')]`;
+const CARDS = `[...document.querySelectorAll('#active-top .group-cards > .session-item')]`;
+const GROUPS = `[...document.querySelectorAll('#active-top .active-cards > .card-group')]`;
+/** The ids of the cards, box by box. */
+const BOXES = `${GROUPS}.map((group) => [...group.querySelectorAll('.session-item')].map((el) => el.dataset.sessionId))`;
+/** The header over the box of a session, or a part of it. */
+const headOf = ({ id }, part = '') => `#active-top .card-group:has(#si-${id}) > .top-head${part && ` ${part}`}`;
 const PLACES = `(() => ${CARDS}.map((el) => { const at = el.getBoundingClientRect(); return [el.dataset.sessionId.slice(0, 4), at.top, at.height].map((n) => (typeof n === 'number' ? Math.round(n) : n)).join(); }))()`;
-const VIEW = `(() => ({ pressed: document.querySelector('.list-switch [aria-pressed="true"]').textContent, size: document.querySelector('.active-cards')?.dataset.size, isOpen: !!document.getElementById('others-list') }))()`;
+const VIEW = `(() => ({ pressed: document.querySelector('.list-switch:not(#note-kinds) [aria-pressed="true"]').textContent, size: document.querySelector('.active-cards')?.dataset.size, isOpen: !!document.getElementById('others-list') }))()`;
 const partOf = (session, part) => `document.querySelector(${q(`${card(session)} ${part}`)})`;
 
 async function runChecks(run, out, results) {
@@ -102,8 +109,10 @@ async function runChecks(run, out, results) {
   const [one, two] = SESSIONS;
   const view = (what, wanted) => page.waitFor(what, `JSON.stringify(${VIEW}) === ${q(q(wanted))}`, 10000);
   const ACTIVE = { pressed: 'Active', size: 'large', isOpen: false }, ALL = { pressed: 'All', size: 'line', isOpen: true };
-  /** How much higher the cards are than active-model.js counts them. */
-  const OFF = `(() => ${CARDS}.reduce((px, el) => px + el.offsetHeight + parseFloat(getComputedStyle(el).marginBottom), 0) - ActiveTop.fit())()`;
+  /** How much higher the boxes of the projects are than active-model.js counts them. */
+  const OFF = `(() => ${GROUPS}.reduce((px, el) => px + el.offsetHeight + parseFloat(getComputedStyle(el).marginBottom), 0) - ActiveTop.fit())()`;
+  /** Waits for these boxes, each a list of sessions, in this order. */
+  const boxes = (what, ...wanted) => page.waitFor(what, `JSON.stringify(${BOXES}) === ${q(q(wanted.map((box) => box.map(({ id }) => id))))}`, 10000);
   const setTexts = (isOn) => page.eval(`window.api.mergeSetting('global', { cardTexts: ${isOn} }).then(() => 1)`);
 
   await check('nothing runs: one line for all sessions, and a click on it opens the folders and the older ones', async () => {
@@ -116,10 +125,10 @@ async function runChecks(run, out, results) {
     await picture();
     await page.click('.others-head', 'the line again');
     await page.waitFor('it to be closed', `!document.querySelector('#others-list')`);
-    if (await page.eval(`document.querySelectorAll('.list-switch button').length`) !== 2) throw new Error('there are no two buttons');
+    if (await page.eval(`document.querySelectorAll('.list-switch:not(#note-kinds) button').length`) !== 2) throw new Error('there are no two buttons');
   });
 
-  await check('two that run are large cards, with what each says, its place and its context', async () => {
+  await check('two that run are large cards under the headers of their projects, with what each says and its context', async () => {
     // Until its own check: what Claude wrote last is looked at first, and a text can come at any time.
     await setTexts(false);
     await open(one);
@@ -134,10 +143,11 @@ async function runChecks(run, out, results) {
     write(run, one, 'assistant', [{ type: 'text', text: 'First I looked at the whole file.\n\nThe zone is lost when the date is written. I write it with its offset now, and then run the tests.' }]);
     await page.waitFor('what it wrote', `${partOf(one, '.card-says')}.textContent.includes('The zone is lost')`, 15000);
     await page.waitFor('what it was asked under that', `${partOf(one, '.card-asked')}.textContent === 'You: Make the export keep the time zone'`, 15000);
-    await page.waitFor('its project', `${partOf(one, '.session-folder')}.textContent.startsWith('harbor')`);
-    // The band of each has another color, and its words can be seen.
-    const bands = await page.eval(`${CARDS}.map((el) => getComputedStyle(el.querySelector('.session-row')).backgroundColor)`);
-    if (new Set(bands).size !== 2 || bands.some((color) => color === 'rgba(0, 0, 0, 0)')) throw new Error(`the bands of two projects: ${bands}`);
+    await page.waitFor('its project over it', `document.querySelector(${q(headOf(one, '.card-project'))}).textContent.startsWith('harbor')`);
+    // A box for each project, its header in a color of its own, and no count beside the name for one session.
+    await boxes('a box for each', [one], [two]);
+    const heads = await page.eval(`[...document.querySelectorAll('#active-top .top-head')].map((el) => [getComputedStyle(el).backgroundColor, el.querySelector('.top-count').textContent])`);
+    if (new Set(heads.map(([color]) => color)).size !== 2 || heads.some(([color, count]) => color === 'rgba(0, 0, 0, 0)' || count)) throw new Error(`the headers of two projects: ${q(heads)}`);
     if (await page.eval(`${partOf(two, '.card-context')}.getClientRects().length`)) throw new Error('a bar for a context nobody knows');
     // What the hook ctx-handoff writes about a session, where main looks for it.
     const hook = path.join(run.env.LOCALAPPDATA || path.join(run.home, 'AppData', 'Local'), 'claude-ctx');
@@ -162,7 +172,7 @@ async function runChecks(run, out, results) {
   });
   if (results.some(({ outcome }) => outcome === 'FAIL')) return;
 
-  await check('one that asks says what, marked in its band, and the card above it does not move', async () => {
+  await check('one that asks says what, marked in its part of the box, and the card above it does not move', async () => {
     // Its own card grows for the question, those above it stay.
     const above = async () => (await page.eval(PLACES)).slice(0, 1);
     await sleep(400);
@@ -175,6 +185,17 @@ async function runChecks(run, out, results) {
     same('the card above moved', await above(), before);
     if (!await page.eval(`getComputedStyle(document.querySelector(${q(card(two))})).boxShadow !== 'none' && getComputedStyle(${partOf(two, '.card-state')}).backgroundColor !== 'rgba(0, 0, 0, 0)'`)) throw new Error('nothing marks it');
     await picture();
+    // Under the pointer the buttons come, and with a mark beside them as well its words are whole: in the font of
+    // Windows, for which the box beside the name is made. Those of Linux are wider, and the frame says it there too.
+    const at = await page.eval(`(() => { const box = document.querySelector(${q(card(two))}).getBoundingClientRect(); return { x: box.left + 40, y: box.top + 14 }; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+    await page.waitFor('Stop and More', `${partOf(two, '.session-actions')}.checkVisibility()`);
+    if (process.platform === 'win32') same('the words "Needs you" beside a pin and the buttons', await page.eval(`(() => {
+      const marks = ${partOf(two, '.session-marks')}, pin = document.createElement('span'), word = ${partOf(two, '.state-word')};
+      pin.className = 'session-pin'; pin.innerHTML = '<svg width="12" height="12"></svg>'; marks.append(pin);
+      try { return word.checkVisibility() && word.scrollWidth <= word.clientWidth; } finally { pin.remove(); }
+    })()`), true);
+    await away();
     await page.click(card(two), 'the card');
     await hasKeyboard(page, two.id, 'after a click on the card');
     await page.key('1', { code: 'Digit1', keyCode: 49, text: '1' });
@@ -410,14 +431,15 @@ async function runChecks(run, out, results) {
     await page.waitFor('what Claude wrote for the other checks', `!${partOf(two, '.card-says')}.textContent.includes('stand-in has read')`, 10000);
   });
 
-  await check('six in a low window have two lines, moved with the mouse and the keys, and a second window has the same order', async () => {
+  await check('six in a low window have two lines, moved with the mouse and the keys within their project, and a second window has the same order', async () => {
     for (const session of SESSIONS.slice(2, 6)) await open(session);
     await away();
     await count(6);
-    await size(1280, 680);
+    await size(1280, 580);    // too low for larger ones, with the five workflows of the first
     await page.waitFor('two lines each', `document.querySelector('.active-cards').dataset.size === 'two'`);
     const ids = () => page.eval(`${CARDS}.map((el) => el.dataset.sessionId)`);
-    same('the new ones came last', await ids(), SESSIONS.slice(0, 6).map(({ id }) => id));
+    const [harbor, lighthouse] = [0, 1].map((from) => [0, 2, 4].map((i) => SESSIONS[from + i]));
+    await boxes('each new one to come last in its project', harbor, lighthouse);
     await page.eval(`document.querySelector(${q(card(SESSIONS[5]))}).focus()`);
     await page.key('ArrowUp', { keyCode: 38, modifiers: 1 });
     await page.waitFor('Alt+Up to move it', `${CARDS}[4].dataset.sessionId === ${q(SESSIONS[5].id)}`);
@@ -447,13 +469,14 @@ async function runChecks(run, out, results) {
     await size(1280, 900);
   });
 
-  await check('twelve are one line each, and nothing is cut off at 800 wide or at 150 %', async () => {
+  await check('twelve in a low window are one line each, and nothing is cut off at 800 wide or at 150 %', async () => {
     for (const session of SESSIONS.slice(6)) await open(session);
     await away();
     await count(COUNT);
+    await size(1280, 700);    // higher than that they still have two lines
     await page.waitFor('one line each', `document.querySelector('.active-cards').dataset.size === 'line'`);
     const outside = `(() => { const list = document.getElementById('sidebar-content'), right = list.getBoundingClientRect().right;
-      return [...list.querySelectorAll('.session-item, .card-more, .others-head')].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > right + 0.5).length; })()`;
+      return [...list.querySelectorAll('.session-item, .top-head, .card-more, .others-head')].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > right + 0.5).length; })()`;
     for (const [width, height, scale] of [[800, 600, 1], [1024, 640, 1.5], [1280, 900, 1]]) {
       await size(width, height, scale);
       await sleep(300);
@@ -481,6 +504,63 @@ async function runChecks(run, out, results) {
     await page.waitFor('the workflows', `document.querySelectorAll(${q(`${card(one)} .flow-bar`)}).length === 5`, 20000);
     await away();
     await picture();
+  });
+
+  await check('two of one project stand under one header: More and + are of that project, a third comes last, and the header moves them all', async () => {
+    const harbor = [SESSIONS[2], one];
+    await boxes('one box for the two of a project', harbor, [two]);
+    const names = () => page.eval(`[...document.querySelectorAll('#active-top .top-head')].map((el) => el.querySelector('.card-project').textContent + ' ' + el.querySelector('.top-count').textContent)`);
+    same('the headers', await names(), [`${path.basename(run.harbor)} 2`, `${path.basename(run.lighthouse)} `]);
+    await page.click(headOf(one, '.project-more-btn'), 'More on the header');
+    await page.waitFor('the menu of the project', `document.querySelector('.ctx-menu .ctx-item .ctx-label')?.textContent === 'Open project page'`);
+    await choose(page, 'Open project page');
+    await page.waitFor('the page of that project', `FolderPage.folderNow() === ${q(run.harbor)}`);
+    await page.click(headOf(one, '.card-project'), 'its name in the header');
+    await page.waitFor('the page to close', `!FolderPage.isOpen()`);
+
+    await page.click(headOf(two, '.project-new-btn'), '+ on the header of the other one');
+    await page.click('.new-session-popover .popover-option', 'the choice "Claude"');
+    const third = { id: await page.waitFor('the new session on screen', `!${q(SESSIONS.map(({ id }) => id))}.includes(activeSessionId) && activeSessionId`) };
+    await boxes('it last in the box of that project', harbor, [two, third]);
+    await says(page, third.id, 'stand-in ready', 20000);
+    same('the headers', await names(), [`${path.basename(run.harbor)} 2`, `${path.basename(run.lighthouse)} 2`]);
+
+    // The keys: the whole project up, and the folders below keep their order.
+    const folders = await page.eval('projectOrder.join()');
+    await away();
+    await placesAtRest();
+    await page.eval(`document.querySelector(${q(headOf(two))}).focus()`);
+    await page.key('ArrowUp', { keyCode: 38, modifiers: 1 });
+    await boxes('Alt+Up on the header to move the project', [two, third], harbor);
+
+    // The mouse: the other one by its header to the top again, and Undo takes that back.
+    await placesAtRest();
+    const at = (session, part) => page.eval(`(() => { const box = document.querySelector(${q(headOf(session))}).getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height * ${part} }; })()`);
+    const mouse = (type, place, more) => page.send('Input.dispatchMouseEvent', { type, ...place, ...more });
+    let data = null;
+    page.onEvent = (method, params) => { if (method === 'Input.dragIntercepted') ({ data } = params); };
+    await page.send('Input.setInterceptDrags', { enabled: true });
+    try {
+      const from = await at(one, 0.5);
+      await mouse('mouseMoved', from);
+      await mouse('mousePressed', from, { button: 'left', clickCount: 1 });
+      for (const by of [4, 12]) await mouse('mouseMoved', { x: from.x, y: from.y - by }, { button: 'left', buttons: 1 });
+      for (let i = 0; !data; i++) { if (i > 50) throw new Error('the header cannot be dragged'); await sleep(100); }
+      await sleep(800);    // until then the list is held for the click (sidebar-motion.js)
+      const to = await at(two, 0.2);
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, ...to, data });
+      await mouse('mouseReleased', to, { button: 'left', clickCount: 1 });
+    } finally {
+      await page.send('Input.setInterceptDrags', { enabled: false });
+      page.onEvent = null;
+    }
+    await boxes('the drag to move the project', harbor, [two, third]);
+    await page.waitFor('the note with Undo', `document.getElementById('status-bar-note').textContent.includes(${q(`Moved \u201c${path.basename(run.harbor)}\u201d`)})`);
+    await away();
+    await picture();
+    await page.click('#status-bar-note button', 'Undo');
+    await boxes('the order from before the drag', [two, third], harbor);
+    same('the folders below', await page.eval('projectOrder.join()'), folders);
   });
 }
 

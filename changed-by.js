@@ -17,6 +17,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { fileKey } = require('./file-identity');
 const { withoutFolders } = require('./log-detail');
+const { sessionsNear } = require('./session-changed-by');
 
 const FILES_MAX = 5000;
 const PATHS_MAX = 5000;
@@ -53,8 +54,9 @@ async function topOf(file, known) {
  *   runningIds()              the sessions that run now
  *   projectOf(sessionId)      the project it is assigned to, or null
  *   allFolders()              [{ projectId, path }], every folder attached to a project
+ *   admit(top, sessionId)     { id, path } of a repository for the page Changes, or null (changed-folders.js)
  */
-function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projectFolder, allSessions, runningIds, projectOf, allFolders }) {
+function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projectFolder, allSessions, runningIds, projectOf, allFolders, admit = async () => null }) {
   // window id -> what setRepoView() of session-files.js has of it, and { key, roots, sessions, commits }:
   // what is not asked for again while only the sessions it knows go on
   const views = new Map();
@@ -135,9 +137,37 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
     try { commits = await commitsOf(view, typeof head === 'string' ? head : '', names, got.by); } catch (err) {
       log.warn(`[changed-by] the last commits are not known: ${withoutFolders(err.message)}`); // then older changes count too
     }
-    // git gives whole seconds.
-    const by = got.by.map(([name, list]) => [name, list.filter((one) => !one.ms || one.ms >= (commits.get(name) || 0) + 1000)]).filter(([, list]) => list.length);
-    return { ok: true, by, listed: got.listed, left: got.left };
+    return { ok: true, by: sinceCommit(got.by, commits), listed: got.listed, left: got.left };
+  }
+
+  /** Without what was changed before the last commit of its file. git gives whole seconds. */
+  const sinceCommit = (by, commits) => by.map(([name, list]) => [name, list.filter((one) => !one.ms || one.ms >= (commits.get(name) || 0) + 1000)]).filter(([, list]) => list.length);
+
+  /**
+   * The same for one folder of many, in the list of the page Changes: { by, ids }. Of the sessions of its repository
+   * only the `max` used last are read, and none that was last used before the oldest of these changes (sinceMs). What is
+   * left of `max` goes to sessions that run now, wherever they are. ids: whose next change can be one here.
+   */
+  async function whoChanged({ root, roots, head, files, sinceMs, max }) {
+    const recent = sessionsFor(null).filter((one) => one.modified >= sinceMs - 60000).map((one) => ({ ...one, sure: false }));
+    const { used: near } = sessionsNear(recent, roots, (name) => (process.platform === 'win32' ? path.resolve(name).toLowerCase() : path.resolve(name)), max);
+    const [here, running] = [new Set(near.map(({ id }) => id)), new Set(runningIds())];
+    const others = recent.filter(({ id }) => running.has(id) && !here.has(id)).sort((a, b) => b.modified - a.modified);
+    const used = [...near, ...others.slice(0, max - near.length)];
+    if (!used.length) return { by: [], ids: [] };
+    const names = files.map((file) => ({ path: file.path, oldPath: file.oldPath || null }));
+    const got = await sessionFiles.ask({ type: 'changed-by', root, roots, files: names, paths: [], sessions: used.map((one) => ({ ...one, sure: true })), again: true });
+    if (got.error) throw new Error(got.error);
+    const commits = await commitsOf({ roots: { root } }, head, names, got.by).catch(() => new Map());
+    const by = sinceCommit(got.by, commits);
+    return { by, ids: [...new Set([...here, ...by.flatMap(([, list]) => list.map(({ sessionId }) => sessionId))])] };
+  }
+
+  /** The full paths of the files a session changed. */
+  async function changedIn(sessionId) {
+    const one = allSessions().find((session) => session.sessionId === sessionId && session.folder);
+    const got = one && await sessionFiles.list(sessionId);
+    return (got?.files || []).filter((file) => file.changed).map((file) => file.path);
   }
 
   /** { ok, by: [[hash, session id]] }: which sessions made these commits [{ hash, ms }] of a folder's repository, where that is known. */
@@ -214,8 +244,11 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
     return best;
   }
 
-  /** The repository most of these files are in, for a project that is still to be made: { folderPath, inside }, or null. */
-  async function repoOf(given) {
+  /**
+   * The repository most of these files are in, for files of no project: { projectId, folderPath, inside } for the page Changes
+   * (known-folders.js), or null. { unknown: true } when no session known here has to do with it.
+   */
+  async function repoOf(given, sessionId) {
     const known = new Map();
     const repos = new Map();
     for (const name of pathsOf(given)) {
@@ -223,7 +256,9 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
       if (top) repos.set(top, [...(repos.get(top) || []), name]);
     }
     const [best] = [...repos].sort((a, b) => b[1].length - a[1].length);
-    return best ? { folderPath: best[0], inside: best[1] } : null;
+    if (!best) return null;
+    const folder = await admit(best[0], sessionId);
+    return folder ? { projectId: folder.id, folderPath: folder.path, inside: best[1] } : { unknown: true };
   }
 
   function registerIpc(ipcMain) {
@@ -239,10 +274,10 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
     handle('file-sessions', (event, file) => sessionsOfFile(file, registry.windowIdOf(event)));
     handle('session-turn-files', (_event, sessionId) => (typeof sessionId === 'string' ? sessionFiles.turn(sessionId) : null));
     handle('session-review-place', (_event, sessionId, paths) => (typeof sessionId === 'string' ? placeOf(sessionId, paths) : null));
-    handle('session-review-repo', (_event, paths) => repoOf(paths));
+    handle('session-review-repo', (_event, paths, sessionId) => repoOf(paths, sessionId));
   }
 
-  return { ask, sessionsOfFile, setView, placeOf, repoOf, committedBy, registerIpc };
+  return { ask, sessionsOfFile, setView, placeOf, repoOf, committedBy, whoChanged, changedIn, registerIpc };
 }
 
 module.exports = { createChangedBy, topOf };

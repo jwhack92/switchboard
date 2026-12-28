@@ -18,13 +18,12 @@ const tab = (name) => `document.querySelector('.sidebar-tab[data-tab="${name}"]'
 const has = (name) => `typeof ${name} !== 'undefined'`;
 const TERMINAL = 'openSessions.get(__benchCtx.id)?.element.getClientRects().length > 0';
 const ESCAPE = `(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }))`;
-const page = (name, shown) => ({ name, open: tab(name.toLowerCase().replace('agent files', 'memory')), shown, close: tab('sessions'), gone: TERMINAL });
+const page = (name, shown) => ({ name, open: tab(name.toLowerCase().replace('notes', 'memory')), shown, close: tab('sessions'), gone: TERMINAL });
 const panel = (name, needs, open, selector) => ({ name, needs, open, shown: there(selector), close: 'historyPanel.close()' });
 
 const VIEWS = [
   page('Projects', `${visible('#projects-content')} && document.querySelector('#projects-content').childElementCount > 0`),
-  page('Plans', visible('#plans-content')),
-  page('Agent Files', `${visible('#memory-content')} && document.querySelector('#memory-content').childElementCount > 0`),
+  page('Notes', `${visible('#memory-content')} && document.querySelector('#memory-content').childElementCount > 0`),
   page('Stats', `${visible('#stats-viewer')} && document.querySelector('#stats-viewer').textContent.trim() !== ''`),
   { name: 'Project, tab Git', open: `${tab('projects')}; selectProject(__benchCtx.project, { tab: 'git' })`, shown: there('.git-file-row'), close: tab('sessions'), gone: `!(${visible('#project-viewer')})` },
   { name: 'Settings', open: `document.getElementById('global-settings-btn').click()`, shown: there('#sv-perm-mode'), close: `(document.getElementById('sv-cancel-btn') || document.getElementById('settings-close')).click()`, gone: `!(${visible('#settings-viewer')})` },

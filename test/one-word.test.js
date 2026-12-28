@@ -14,7 +14,7 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 const GONE = [
   [/\b(Global|Project) Settings\b/, 'Global settings; Folder settings for a folder, Project settings for a project'],
-  [/\bAgent Files\b/, 'Agent files'],
+  [/\bAgent Files\b|\bAgent files (tab|list)\b|\b[Tt]abs? Plans\b|\bPlans tab\b/, 'Notes, and Memory or Plans on that page'],
   [/\bView messages\b/, 'Message history'],
   [/\bAdd project( folder)?…/, 'Add folder…: a group of the Sessions list is a folder, a project is on the Projects tab'],
   [/\bCreate scheduled task\b/, 'New scheduled task'],

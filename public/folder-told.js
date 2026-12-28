@@ -8,7 +8,7 @@
 // Reads when called: projectViewer, selectedProject, projectTab, isPathInside,
 // filesState, renderFileTree, activeTab (projects-view.js, app.js), projectGitView,
 // gitTabState, readGitChangesAgain (project-git-view.js), rememberFocus (press-keys.js),
-// GitWorktrees (git-worktrees-view.js), sessionWorkOpen (work-page.js).
+// GitWorktrees (git-worktrees-view.js), sessionWorkOpen (work-page.js), ChangesPage (changes-page.js).
 
 (function () {
   'use strict';
@@ -39,6 +39,8 @@
 
     if (typeof sessionWorkOpen !== 'undefined') sessionWorkOpen?.load();
 
+    globalThis.ChangesPage?.elsewhere((folder) => isWide || isIn(folder));
+    if (globalThis.ChangesPage?.isOpen()) return;
     const project = activeTab === 'projects' && projectViewer?.style.display !== 'none' ? selectedProject() : null;
     if (!project) return;
     const tab = projectTab(project);

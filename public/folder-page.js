@@ -4,13 +4,13 @@
 //   FolderPage.open(path)     on screen, with the keyboard in the field. Of a worktree: the page of its project
 //   FolderPage.toggle(path)   the same way again leads back
 //   FolderPage.show(path)     as it was left: Back (view-history.js)
+//   FolderPage.showAgain()    the same when the settings over it close: what the user asked for meanwhile still comes
 //   FolderPage.hide()         another page comes; what was typed stays (start-box.js)
 //   FolderPage.isOpen(), folderNow()
 //   FolderPage.refresh()      the lists were read or drawn again
 //   FolderPage.screenChanged()     another session is the active one: the files beside the page stay the page's
 //   FolderPage.folderOfPanel(id)   the folder the file panel shows for this page, or ''
-//   FolderPage.dressCard(card, path)   the name of the project on a card becomes a button to its page
-//   FolderPage.showProjectsTab(hasProjects)   the tab of the projects made by hand, only for who has one
+//   FolderPage.paint(mark, path)   gives an element the color of a project
 //   FolderPage.ways()         { path, name, where } of each page there is, for the quick switcher
 //
 // It is only ever opened by the user, and the list of sessions does not move by it. Main writes "Where it stands"
@@ -61,10 +61,11 @@
 
     at.title = el('h1', 'folder-name', { textContent: name, dir: 'auto' });
     at.git = button('folder-link', 'Git history', () => showGit(at), { hidden: true, title: 'The commits and branches of this folder' });
+    at.changes = button('folder-link', '', () => void window.ChangesPage.open(at.changed), { hidden: true, title: 'The files of this repository that are not committed' });
     at.files = button('folder-link', 'Files', () => showFiles(at), { title: 'The files of this folder, beside this page' });
     at.top = el('header', 'folder-top', {},
       at.title,
-      el('div', 'folder-where', {}, el('span', 'folder-path', { textContent: folder, dir: 'ltr' }), at.files, at.git));
+      el('div', 'folder-where', {}, el('span', 'folder-path', { textContent: folder, dir: 'ltr' }), at.files, at.git, at.changes));
 
     at.note = el('span', 'folder-note', { role: 'status' });
     at.lines = el('div', 'folder-lines');
@@ -105,13 +106,13 @@
   }
 
   /** The mark of the folder: the color that was chosen for it, else the one its cards have. */
-  function paint(at) {
-    const { dataset, style } = at.title;
-    const color = window.PinColors?.ofFolder(at.folder);
+  function paint(mark, folder) {
+    const { dataset, style } = mark;
+    const color = window.PinColors?.ofFolder(folder);
     if (color) dataset.pinColor = color; else delete dataset.pinColor;
     if (color) style.setProperty('--pin-color', window.PinColors.cssOf(color)); else style.removeProperty('--pin-color');
     delete dataset.hue;
-    window.ActiveTop?.dye(at.title, at.folder);
+    window.ActiveTop?.dye(mark, folder);
   }
 
   // --- Where it stands ---
@@ -139,12 +140,7 @@
       el('p', '', { textContent: said, dir: 'auto' }))));
   }
 
-  /** The sessions whose last words say how the folder stands: not terminals, and what a schedule started only when there is nothing else. */
-  function tellingIds() {
-    const sessions = sessionsNow().filter((session) => session.type !== 'terminal');
-    const own = sessions.filter((session) => !session.scheduleId && !session.scripted);
-    return (own.length ? own : sessions).slice(0, 5).map((session) => session.sessionId);
-  }
+  const tellingIds = () => Model.tellingOf(sessionsNow()).slice(0, 5).map((session) => session.sessionId);
 
   const shownIds = (at) => [...at.list.children].map((row) => row.dataset.sessionId).filter(Boolean);
 
@@ -307,6 +303,14 @@
     const branch = session && await quiet(window.api.sessionBranch(session.sessionId));
     if (at === page) at.git.hidden = !branch;
   }
+  /** How many files are not committed, of the whole repository: the page Changes shows them all. */
+  async function lookForChanges(at) {
+    const found = await quiet(window.api.folderChanges(at.folder));
+    if (at !== page) return;
+    at.changed = found?.count ? { projectId: found.id, folderPath: found.path } : null;
+    at.changes.textContent = found?.count ? `Changes (${window.ChangesPageModel.filesText(found.count)})` : '';
+    at.changes.hidden = !at.changed;
+  }
   function showGit(at) {
     const session = sessionForGit(at);
     if (session) openPanelOver({ sessionId: null, title: `Git history of ${at.name}`, view: () => createGitGraphView({ sessionId: session.sessionId }) });
@@ -315,7 +319,7 @@
   // --- On screen, and away ---
 
   function draw(at) {
-    paint(at);
+    paint(at.title, at.folder);
     at.box.refresh();
     drawStanding(at, { mayWait: true });
     drawRows(at);
@@ -330,10 +334,10 @@
     page = null;
   }
 
-  function show(path) {
+  function show(path, { isAgain = false } = {}) {
     const folder = Model.pageOf(path || page?.folder || '');
     if (!folder) return;
-    globalThis.takeViewTurn?.(); // a session that opens late stays behind this
+    if (!isAgain) globalThis.takeViewTurn?.(); // a session that opens late stays behind this
     closeCoveringViews({ focus: false });
     closeNoteGraph({ focus: false });
     const wasOpen = isOpen();
@@ -357,6 +361,7 @@
     const at = page;
     void ask(at).then(() => at === page && look(at));
     void lookForGit(at);
+    void lookForChanges(at);
     if (at.query) void find(at);
   }
 
@@ -421,18 +426,7 @@
 
   // --- The ways to it from the list ---
 
-  /** The name in the band of a card. Only the words are the button: beside them a click opens the session. */
-  function dressCard(card, path) {
-    const name = card.querySelector('.session-folder');
-    const words = name?.firstChild;
-    if (!words || words.nodeType !== 3) return;
-    const goes = button('card-project', '', null, { title: 'Open the page of this project' });
-    goes.dataset.project = path;
-    words.replaceWith(goes);
-    goes.append(words);
-  }
-
-  // Heard before the card, whose click would bring its session on screen. The cards are drawn again over what is there.
+  // The name in the header of a project on top (active-top.js). Heard here for all of them: they are drawn again over what is there.
   document.getElementById('sidebar-content')?.addEventListener('click', (e) => {
     const goes = e.target.closest?.('.card-project');
     if (!goes) return;
@@ -441,16 +435,5 @@
     toggle(goes.dataset.project);
   }, true);
 
-  // --- The tab Projects ---
-
-  // It is for projects that were made by hand. Who has none has nothing on it: every folder is a project here.
-  const TAB_KEY = 'hasMadeProjects';    // so that the tab stands there at once in the next window
-  const projectsTab = document.querySelector('.sidebar-tab[data-tab="projects"]');
-  function showProjectsTab(hasProjects) {
-    projectsTab.hidden = !hasProjects && activeTab !== 'projects';
-    localStorage.setItem(TAB_KEY, hasProjects ? '1' : '');
-  }
-  if (localStorage.getItem(TAB_KEY)) projectsTab.hidden = false;
-
-  window.FolderPage = { showProjectsTab, open, toggle, show, hide, isOpen, folderNow, refresh, screenChanged, folderOfPanel, dressCard, ways };
+  window.FolderPage = { paint, open, toggle, show: (path) => show(path), showAgain: () => show('', { isAgain: true }), hide, isOpen, folderNow, refresh, screenChanged, folderOfPanel, ways };
 })();

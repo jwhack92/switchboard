@@ -586,7 +586,10 @@ contextBridge.exposeInMainWorld('api', {
   // Where a folder stands, for its page (folder-texts.js). of: { folder, name, ids }, ids: its sessions, the one used last first.
   // What is there: { ok, isOn, text: { done, open, next, atMs } or null, cards: { [id]: its text on a card }, isWriting }.
   folderText: (of) => ipcRenderer.invoke('folder-text', of),
+  // The same of many, for the overview of the projects. of: { folders: [{ folder, ids }] } → { ok, isOn, folders: [{ text, cards, isWriting }] }, in their order.
+  folderTexts: (of) => ipcRenderer.invoke('folder-texts', of),
   // Reads what was said last, and has a newer text written when there is something new: { ok, words: [{ id, said }], isWriting }.
+  // mayWrite in `of`: false, it only reads; 'few', for the overview, whose windows share a limit.
   folderTextLook: (of) => ipcRenderer.invoke('folder-text-look', of),
   // The end of that: { folder, how: 'written', 'held' or 'failed', text }.
   onFolderText: (callback) => ipcRenderer.on('folder-text', (_event, said) => callback(said)),
@@ -610,7 +613,15 @@ contextBridge.exposeInMainWorld('api', {
   onNotePassed: (callback) => ipcRenderer.on('note-passed', (_event, text) => callback(text)),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
-  sessionReviewRepo: (paths) => ipcRenderer.invoke('session-review-repo', paths),
+  sessionReviewRepo: (paths, sessionId) => ipcRenderer.invoke('session-review-repo', paths, sessionId),
+  // The page Changes (changed-folders.js): looks at the folders of the sessions, or only: at some it has. Each comes by itself,
+  // { row } and later { path, by }; the answer says which were looked at. touched: sessions changed something in these folders.
+  changedFolders: (options) => ipcRenderer.invoke('changed-folders', options),
+  // { id, path, count } of the repository a folder of the list is in, or null.
+  folderChanges: (folder) => ipcRenderer.invoke('folder-changes', folder),
+  changedFoldersClose: () => ipcRenderer.invoke('changed-folders-close'),
+  onChangedFolder: (callback) => ipcRenderer.on('changed-folder', (_event, more) => callback(more)),
+  onChangedFoldersTouched: (callback) => ipcRenderer.on('changed-folders-touched', (_event, more) => callback(more)),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
 
   // The question before a quit (quit-question.js). step 'look': which files have text that is not
@@ -781,7 +792,7 @@ contextBridge.exposeInMainWorld('api', {
   readFileForPanel: (filePath, options) => ipcRenderer.invoke('read-file-for-panel', filePath, options),
   // Main refuses a save to a file it never surfaced (save-containment.js), so
   // this fails with an explanatory error rather than writing an arbitrary path.
-  saveFileForPanel: (filePath, content, base) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base),
+  saveFileForPanel: (filePath, content, base, repo) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base, repo),
   watchFile: (filePath) => ipcRenderer.invoke('watch-file', filePath),
   unwatchFile: (filePath) => ipcRenderer.invoke('unwatch-file', filePath),
   // Main opens types that only show something, by the real file behind a link

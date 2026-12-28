@@ -167,7 +167,9 @@ function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs =
           start(filePath, entry);
           return { ok: true };
         } catch (err) {
-          entries.delete(filePath);
+          // A viewer can show typed text of a file that is gone: it is told when the file is there again.
+          if (there && err.code === 'ENOENT') awaitReturn(filePath, entry);
+          if (!entry.watcher) entries.delete(filePath);
           return { ok: false, error: err.message };
         }
       });

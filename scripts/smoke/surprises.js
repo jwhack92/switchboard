@@ -45,7 +45,7 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, session.id);
   };
   const view = (kind) => page.waitFor(`${kind} on screen`, `viewOnScreen()?.kind === '${kind}'`);
-  const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+  const tab = (name) => (name === 'projects' ? page.eval(`clickTab('projects'); 1`) : page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`));
   const gear = () => page.click('#global-settings-btn', 'the gear');
   const hasMenu = (yes) => page.waitFor(yes ? 'the menu' : 'the menu to be gone', `!!document.querySelector('.ctx-menu') === ${yes}`);
   const box = `document.querySelector('#settings-viewer .settings-toggle input')`;
@@ -77,7 +77,8 @@ async function runChecks(run, out, results) {
     await tab('projects');
     await gear();
     await view('settings');
-    await tab('projects');
+    await page.click('.sidebar-tab[data-tab="projects"]', 'the tab Projects');
+    await view('projects');
     await page.waitFor('Settings to be gone', `!isViewShown(settingsViewer)`);
     await tab('sessions');
     await view('session');

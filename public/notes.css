@@ -1,7 +1,12 @@
-/* The notes of the Memory tab (note-view.js, plans-memory-view.js) and the
+/* The Notes page (note-view.js, plans-memory-view.js) and the
    knowledge folders in Settings (knowledge-settings.js). */
 
 /* ---- The list ---- */
+/* The kinds, as wide as the search over them. Too narrow for all, they take a second line. */
+#note-kinds { flex-wrap: wrap; width: auto; height: auto; min-height: 24px; margin: 0 12px 4px; }
+#note-kinds[hidden] { display: none; }
+#note-kinds button { padding: 0 6px; border: 0; background: none; font-family: inherit; cursor: pointer; }
+#note-kinds button:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
 .note-list-title {
   margin: 14px 20px 2px;
   font-size: 11px;
@@ -28,7 +33,7 @@
 }
 .note-list-settings:hover { background: rgb(var(--c-veil) / 0.1); }
 
-/* In a search: which source a file is from. */
+/* Where several kinds stand together: which one it is. */
 .memory-source-badge {
   margin-right: 6px;
   padding: 0 5px;
@@ -37,6 +42,9 @@
   background: rgb(var(--c-veil) / 0.08);
   border-radius: 4px;
 }
+.memory-source-badge[data-kind="memory"] { color: var(--c-accent-82); }
+.memory-source-badge[data-kind="plan"] { color: var(--c-violet-78); }
+.memory-source-badge[data-kind="kb"] { color: var(--c-teal-79); }
 
 /* A subfolder in the group of its folder. */
 #memory-content .project-group .project-group {
@@ -56,12 +64,13 @@
 
 /* Only the rows in view are laid out: a folder can hold thousands of notes. */
 #memory-content .memory-item { content-visibility: auto; contain-intrinsic-size: auto 33px; }
+#memory-content .memory-item:has(> .session-row :is(.session-id, .session-meta:not(:empty))) { contain-intrinsic-size: auto 51px; }
 
 /* The list is used with the arrow keys, so the row that has them must show. */
 #memory-content [data-row]:focus { outline: none; }
 #memory-content .project-header:focus-visible,
 #memory-content .memory-item:focus-visible .session-row,
-.note-list-settings:focus-visible,
+#memory-content .note-list-settings:focus-visible,
 .markdown-preview:focus-visible,
 .markdown-preview a:focus-visible,
 .note-nav button:focus-visible,

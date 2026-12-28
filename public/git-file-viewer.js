@@ -20,7 +20,7 @@ function gitFileParts() {
     fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
     language: 'auto',
     onSave: async (filePath, content, base) => {
-      const result = await window.api.saveFileForPanel(filePath, content, base);
+      const result = await window.api.saveFileForPanel(filePath, content, base, gitFile.repo);
       if (result.ok) gitFileWritten(gitFile.project);
       return result;
     },
@@ -36,7 +36,7 @@ function gitFileParts() {
     e.preventDefault();
     closeGitFile();
   });
-  return gitFile = { host, panel, project: null, projectId: null, open: false, view: null, back: null, request: 0 };
+  return gitFile = { host, panel, project: null, projectId: null, repo: null, open: false, view: null, back: null, request: 0 };
 }
 
 /** The diff of a file that was written here is an old one now. */
@@ -60,14 +60,14 @@ async function openGitFile(project, repo, path, line, compare = null) {
     result = await readWithEditor(window.api.readProjectFile(repo.root || repo.path, path, read));
     if (compare && result?.ok && typeof result.content === 'string' && !result.notUtf8 && !result.tail) place = await compare(result.content);
   } catch (err) { result = { ok: false, error: err.message }; }
-  const view = document.getElementById('git-workspace-view');
-  if (request !== viewer.request || !view || view.offsetParent === null || selectedProject()?.id !== project.id || projectGitView(project) !== 'changes') return;
+  const view = gitPageView();
+  if (request !== viewer.request || !view || view.offsetParent === null || !isGitChangesOf(project)) return;
   const cannotShow = result?.code === 'PREVIEW_UNAVAILABLE';
   if (!result?.ok && !cannotShow) {
     await alertDialog(result?.error || 'There was no answer. Try it again.', { title: path });
     return;
   }
-  Object.assign(viewer, { project, projectId: project.id, open: true, back: from });
+  Object.assign(viewer, { project, projectId: project.id, repo: { projectId: project.id, folderPath: repo.path }, open: true, back: from });
   viewer.host.classList.toggle('git-edit', !!place.against);
   viewer.host.querySelector('.git-file-back span').textContent = place.against ? 'Done ' : 'Back to changes ';
   viewer.host.querySelector('.git-file-back').setAttribute('aria-label', place.against ? 'Done, back to changes' : 'Back to changes');
@@ -109,6 +109,6 @@ async function closeGitFile() {
   panel.destroy();
   gitFile.view = null;
   // The list may have been drawn again meanwhile, and the row it was opened from is another one.
-  const next = back?.isConnected ? back : document.querySelector('#git-workspace-view .git-file-row.selected');
+  const next = back?.isConnected ? back : gitPageView()?.querySelector('.git-file-row.selected');
   next?.focus({ preventScroll: true });
 }

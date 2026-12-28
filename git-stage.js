@@ -3,8 +3,10 @@
 // reset` do to the index, for the files somebody has seen in the list. No file
 // on disk is ever written. A commit is git-commit.js's.
 //
-//   setStaged(dir, files, on) → { changes, left, state }
+//   setStaged(dir, files, on, { own }) → { changes, left, state }
 //
+// own(root): rejects when `root`, the top Git names, is not that of the folder on screen (own-checkout.js).
+// Asked after the look and right before something is written, here and for a commit and a discard.
 // files: { path, code, oldPath, stamp, listedAt }, as they were in the list
 // somebody looked at; a path alone says nothing about that. changes: the list as
 // it is afterwards, and state all that git.js snapshot() says then, unless nothing was
@@ -72,7 +74,7 @@ const list = (names) => names.map(name => name + '\0').join('');
 
 /** Gives these names what the last commit has for them. hasCommit: there was one a moment ago. */
 async function unstage(root, names, index, hasCommit) {
-  const read = (args, more) => git.runBounded([...git.GLOBAL_ARGS, ...args], root, { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, ...more });
+  const read = (args, more) => git.runBounded([...git.GLOBAL_ARGS, ...args], root, { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, top: root, ...more });
   // Somebody may have made the first one just now: without this look all its files would be staged as deleted.
   if (!hasCommit && !(await read(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowExitCodes: [1] })).stdout.trim()) { await index(['--force-remove', '-z', '--stdin'], list(names)); return; }
   const { stdout, truncated } = await read(['diff-index', '--cached', '--raw', '-z', '--no-renames', '--no-abbrev', '--ignore-submodules=none', 'HEAD', '--'], { maxBytes: MAX_LIST_BYTES });
@@ -139,6 +141,7 @@ const isFile = (one) => typeof one === 'string' || (!!one && typeof one.path ===
 async function apply(dir, files, on, options) {
   if (!Array.isArray(files) || !files.every(isFile)) throw new Error('This is not a list of files');
   const { root, head, changes, off, ownFilters, mustNameNoOther } = await git.changedFiles(dir);
+  await options?.own?.(root);
   notWhileCommitting(root);
   const { wanted, left } = await sortOut(root, changes, files, on);
   if (!wanted.length) return { changes, left };
@@ -152,8 +155,9 @@ async function apply(dir, files, on, options) {
   const lock = await lockFile(root);
   await indexFree(lock, options);
   await mustNameNoOther(); // the wait may have been long
+  await options?.own?.(root);
   const index = (options, input) => git.runBounded([...git.GLOBAL_ARGS, ...off, 'update-index', '--replace', ...options], root,
-    { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, input });
+    { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, input, top: root });
   let undone = NOTHING;
   const write = async () => {
     // By stdin: a command line has no room for thousands of names.

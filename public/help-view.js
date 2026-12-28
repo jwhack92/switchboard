@@ -109,6 +109,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
   const SHOW = {
     settings: { needs: () => '', run: () => openSettingsViewer('global') },
     stats: { needs: () => '', run: showStats },
+    notes: { needs: () => '', run: () => clickTab('memory') },
     switcher: { needs: () => '', run: openQuickSwitcher },
     search: {
       needs: () => '',
@@ -125,8 +126,8 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       run: () => openFileBrowser(sessionOnScreen(), '', { focus: true }),
     },
     'git-changes': {
-      needs: () => (gitProject() ? '' : 'Needs a project with a folder'),
-      run: () => showGitView('changes'),
+      needs: () => '',
+      run: () => window.ChangesPage.open(),
     },
     'git-worktrees': {
       needs: () => (gitProject() ? '' : 'Needs a project with a folder'),

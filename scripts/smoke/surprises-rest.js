@@ -255,7 +255,7 @@ async function runChecks(run, out, results) {
   await check('the graph shows the notes when none is on screen, or a plan is that no note links to', async () => {
     const range = () => page.waitFor('the graph', `(() => { const count = document.querySelector('.note-graph-count')?.textContent; return count && document.querySelector('.note-graph-ranges [aria-pressed="true"]').textContent + ': ' + count; })()`);
     const close = async () => { await page.escape(); await isOpen('.note-graph', false); };
-    await page.click('.sidebar-tab[data-tab="memory"]', 'Knowledge');
+    await page.click('.sidebar-tab[data-tab="memory"]', 'Notes');
     await mark('.memory-item .session-summary', 'tide.md');
     await page.click('[data-smoke]', 'a note');
     await page.waitFor('the note', `noteOnScreen()?.note.path.endsWith('tide.md')`);
@@ -264,15 +264,13 @@ async function runChecks(run, out, results) {
     await close();
     await page.click('.sidebar-tab[data-tab="sessions"]', 'Sessions');
     await hasKeyboard(page, gate.id);
-    await page.click('.sidebar-tab[data-tab="memory"]', 'Knowledge');
+    await page.click('.sidebar-tab[data-tab="memory"]', 'Notes');
     await page.click('#note-graph-btn', 'Graph');
     if (!/^Everything: 3 notes/.test(await range())) throw new Error(`over a session: ${await range()}`);
     await close();
-    await page.click('.sidebar-tab[data-tab="plans"]', 'Plans');
     await mark('.plan-item .session-summary', 'Plan of the dock');
     await page.click('[data-smoke]', 'the plan');
     await page.waitFor('the plan', `noteOnScreen()?.note.kind === 'plan'`);
-    await page.click('.sidebar-tab[data-tab="memory"]', 'Knowledge');
     await page.click('#note-graph-btn', 'Graph');
     if (!/^Everything: 3 notes/.test(await range())) throw new Error(`over a plan: ${await range()}`);
     await picture();

@@ -1,7 +1,7 @@
 'use strict';
 
 // A set of its own with `--all`: the page of a folder (public/folder-page.js), with real sessions, clicks and keys.
-// Nobody made a project by hand, so there is no tab for them; every folder has its page. What stands on it, the text
+// Nobody made a project by hand; every folder has its page. What stands on it, the text
 // a model wrote (the stand-in answers it) and the last words without it, a search, the files, a new session from its
 // field, and the way back, which leaves the session on screen and the list where they were.
 // Alone: npm run smoke -- --folder-page
@@ -21,6 +21,8 @@ const HARBOR = [GATE, ...Array.from({ length: 11 }, (_, i) => at(i + 1, `Boat nu
 const LAMP = at(20, 'Oil the lamp', 'lighthouse', 26);
 const LONG_AGO = at(21, 'Count the crates', 'pier', 60 * 24);
 const q = JSON.stringify;
+/** The name of the project in the header over its card. */
+const PROJECT_OVER_IT = `#active-top .card-group:has(#si-${GATE.id}) > .top-head .card-project`;
 const PAGE = '#folder-viewer';
 const ROWS = `[...document.querySelectorAll('${PAGE} .folder-session')].map((el) => el.dataset.sessionId)`;
 
@@ -64,14 +66,13 @@ async function runChecks(run, out, results) {
     return `[data-smoke-head]${part}`;
   };
 
-  await check('without a project that was made by hand there is no tab for them, and a folder has a page', async () => {
+  await check('every folder has a page, without a project that was made by hand', async () => {
     [page] = await app.windows(1);
     await page.waitFor('the line of all sessions', `!!document.querySelector('.others-head')`, 20000);
-    same('the tab Projects', await page.eval(shown('.sidebar-tab[data-tab="projects"]')), false);
     await setTexts(false);
     await page.eval(`openSession(sessionMap.get(${q(GATE.id)})).then(() => 1)`, 20000);
     await says(page, GATE.id, 'stand-in ready', 20000);
-    await page.click('.list-switch button:last-child', 'All');
+    await page.click('#list-switch-all', 'All');
     const place = `document.querySelector('[data-smoke-head]').getBoundingClientRect().top`;
     await header();
     const before = await page.eval(place);
@@ -86,7 +87,7 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
-  await check('Escape leads back to the terminal; the menu of the folder and the card lead to the page too', async () => {
+  await check('Escape leads back to the terminal; the menu of the folder and the header over the card lead to the page too', async () => {
     await page.escape();
     await closed();
     await hasKeyboard(page, GATE.id);
@@ -96,16 +97,16 @@ async function runChecks(run, out, results) {
     await open();
     await press('Close');
     await closed();
-    await page.click('.list-switch button:first-child', 'Active');
-    await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card');
+    await page.click('#list-switch-active', 'Active');
+    await page.click(PROJECT_OVER_IT, 'the project over the card');
     await open();
-    await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card, again');
+    await page.click(PROJECT_OVER_IT, 'the project over the card, again');
     await closed();
   });
 
   await check('a model writes where it stands, once the descriptions are on', async () => {
     await setTexts(true);
-    await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card');
+    await page.click(PROJECT_OVER_IT, 'the project over the card');
     await open();
     await page.waitFor('the text', `document.querySelector('${PAGE} .folder-lines').textContent.includes('The stand-in has painted the gate.')`, 60000);
     same('its parts', await page.eval(`[...document.querySelectorAll('${PAGE} .folder-lines .folder-label')].map((el) => el.textContent)`), ['Done', 'Next']);
@@ -141,7 +142,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('what is typed into the field starts a session in that folder', async () => {
-    await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card');
+    await page.click(PROJECT_OVER_IT, 'the project over the card');
     await open();
     await page.send('Input.insertText', { text: 'Sweep the deck' });
     await page.enter();
@@ -154,7 +155,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('a folder that was used long ago is behind Older, one of last week is not', async () => {
-    await page.click('.list-switch button:last-child', 'All');
+    await page.click('#list-switch-all', 'All');
     const heads = `[...document.querySelectorAll('.project-header')].map((el) => el.textContent)`;
     await page.waitFor('the folder of yesterday', `${heads}.some((text) => text.includes('lighthouse'))`);
     same('the old one in the list', await page.eval(`${heads}.some((text) => text.includes('pier'))`), false);

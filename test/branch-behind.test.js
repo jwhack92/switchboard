@@ -79,6 +79,14 @@ test('nothing is told before a fetch; Fetch gets it, says since when, and all br
   assert.deepEqual([own.branch, own.counts], ['one', { one: 2 }]);
 });
 
+test('right before a fetch the folder is asked for once more: when it is another checkout, nothing is fetched', async (t) => {
+  const { repo, main, pushed } = setUp(t);
+  pushed({ 'new.txt': '1\n' });
+  const before = gitIn(repo, 'for-each-ref');
+  await assert.rejects(main.fetch(repo, { own: async () => { throw Object.assign(new Error('This is another checkout.'), { code: 'NOT_OWN' }); } }), /^Error: This is another checkout\.$/);
+  assert.equal(gitIn(repo, 'for-each-ref'), before);
+});
+
 test('an older git counts them one by one', async (t) => {
   const old = { ...git, runBounded: (args, ...rest) => (args.some((arg) => arg.includes('ahead-behind')) ? Promise.reject(new Error('fatal: unknown field name: ahead-behind:1')) : git.runBounded(args, ...rest)) };
   const { repo, main, branch, commit } = setUp(t, { remote: false, gitWith: old });
@@ -192,7 +200,7 @@ test('the channel finds the folder of a session, and hands on what git said', as
   const told = [];
   let call;
   registerGitLandIpc({
-    ipcMain: { handle: (_name, act) => { call = (...args) => act({ sender: { id: 1 } }, ...args); } }, log, worktrees, projects: {}, sessionFolders: () => [],
+    ipcMain: { handle: (_name, act) => { call = (...args) => act({ sender: { id: 1 } }, ...args); } }, log, worktrees, projects: { ...require('../test-support/held-checkout') }, sessionFolders: () => [],
     cachedFolder: (id) => ({ s: at('one'), share: '//host/x' })[id], liveFolder: () => null, told: (_event, folder) => told.push(folder),
   });
   const seen = await call('behind', { session: 's' });
@@ -238,7 +246,7 @@ test('a fetch that gets only a part says so, and the pages read again', async (t
   assert.deepEqual((await main.behind(repo, { branches: ['one'] })).counts, { one: 1 });
   const told = [];
   let call;
-  registerGitLandIpc({ ipcMain: { handle: (_name, act) => { call = (...args) => act({ sender: { id: 1 } }, ...args); } }, log, worktrees, projects: {}, sessionFolders: () => [at('one')], told: (_event, folder) => told.push(folder) });
+  registerGitLandIpc({ ipcMain: { handle: (_name, act) => { call = (...args) => act({ sender: { id: 1 } }, ...args); } }, log, worktrees, projects: { ...require('../test-support/held-checkout') }, sessionFolders: () => [at('one')], told: (_event, folder) => told.push(folder) });
   const answer = await call('fetch', { folder: at('one') });
   assert.deepEqual([answer.ok, answer.partly, told], [false, true, [at('one')]]);
 });

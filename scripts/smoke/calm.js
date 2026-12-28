@@ -219,8 +219,9 @@ async function runChecks(run, out, results) {
     }
     fs.mkdirSync(path.join(run.home, '.claude', 'plans'), { recursive: true });
     fs.writeFileSync(path.join(run.home, '.claude', 'plans', 'quay.md'), '# Quay\n\nMend it.\n');
-    await page.click('.sidebar-tab[data-tab="plans"]', 'Plans');
-    await page.click('#plans-content .plan-item', 'the plan');
+    await page.click('.sidebar-tab[data-tab="memory"]', 'Notes');
+    await page.click('#note-kinds [data-kind="plan"]', 'the plans alone');
+    await page.click('#memory-content .plan-item', 'the plan');
     await page.waitFor('it', `(${shown('#plan-viewer')}) && planPanel.getContent().includes('Mend it.')`);
     await has('#plan-viewer .viewer-more-btn', ['Find', 'Go to symbol', 'Go to line', 'Copy the text', 'Copy path']);
     await choose(page, 'Go to symbol');
@@ -248,7 +249,7 @@ async function runChecks(run, out, results) {
     const { project: made } = await page.eval(`window.api.createProject({ name: 'Quiet harbor' })`);
     quiet = made;
     await page.eval(`window.api.setSessionAssignment('${other.id}', ${JSON.stringify(made.id)}, null).then(() => loadProjects())`);
-    await page.click('.sidebar-tab[data-tab="projects"]', 'Projects');
+    await page.eval(`clickTab('projects'); 1`);
     await page.click('#projects-content .proj-name', 'the project');
     const line = `#project-viewer .tcard-session[data-session-id="${other.id}"]`;
     await page.waitFor('its session', shown(line));

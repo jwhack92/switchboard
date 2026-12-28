@@ -215,9 +215,9 @@ async function runChecks(run, out, results) {
     const place = await select([DECISION]);
     hands.look();
     if (appDir) {
-      hands.way('copy, Agent files, find CLAUDE.md of the folder, its end, paste, save, and back');
+      hands.way('copy, Notes, find CLAUDE.md of the folder, its end, paste, save, and back');
       await hands.key(page, ...ctrl('c'));
-      await hands.click(page, '.sidebar-tab[data-tab="memory"]', 'Agent files', `[...document.querySelectorAll('.memory-item, .note-row')].some((el) => el.textContent.includes('CLAUDE.md'))`);
+      await hands.click(page, '.sidebar-tab[data-tab="memory"]', 'Notes', `[...document.querySelectorAll('.memory-item, .note-row')].some((el) => el.textContent.includes('CLAUDE.md'))`);
       hands.look();
       await hands.click(page, await marked('CLAUDE.md', `[...document.querySelectorAll('.memory-item, .note-row')].find((el) => el.textContent.includes('CLAUDE.md'))`), 'CLAUDE.md', `[...document.querySelectorAll('.cm-content')].some((el) => el.offsetParent && el.textContent.includes('sea is north'))`);
       await hands.click(page, await marked('the text', `[...document.querySelectorAll('.cm-content')].find((el) => el.offsetParent)`), 'the text');
@@ -260,7 +260,7 @@ async function runChecks(run, out, results) {
     if (appDir) {
       hands.way('copy each, Projects, the project, Add, paste, Enter, and back: here once, for the three as one');
       await hands.key(page, ...ctrl('c'));
-      await hands.click(page, '.sidebar-tab[data-tab="projects"]', 'Projects', `!!document.querySelector('.proj-row')`);
+      await hands.press(() => page.eval(`clickTab('projects'); 1`), `!!document.querySelector('.proj-row')`, page);
       await hands.click(page, '.proj-row', 'the project');
       hands.look();
       await picture();

@@ -223,7 +223,7 @@ async function runChecks(run, out, results) {
     git(run, tree, 'commit', '-qam', 'Mend it');
     const branch = git(run, tree, 'branch', '--show-current');
     await page.eval('loadProjects()');
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the tab Projects');
+    await page.eval(`clickTab('projects'); 1`);
     await page.eval(`selectProject(${js(run.project)}, { tab: 'git' }); 1`);
     await page.waitFor('the changes', shown('#git-workspace-view'), 15000);
     await page.eval(`openGitFile(selectedProject(), { path: ${js(run.harbor)} }, 'net.txt', 1)`);

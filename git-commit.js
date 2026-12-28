@@ -158,6 +158,7 @@ async function prepare(dir, { message, amend, seen, branch }, options, tries = 3
   const stampNow = async () => (await Promise.all([indexStamp(ownPlace), headStamp(ownPlace)])).join('|');
   const stamp = await stampNow();
   const { root, place, head, changes, off, leftOff, mustNameNoOther } = await git.changedFiles(dir);
+  await options?.own?.(root);
   notWhileCommitting(root);
   if (changes.some(change => change.status === 'conflicted')) throw new Error('Some files have a conflict. Solve it first.');
   const operation = git.gitOperation(place.gitDir);
@@ -187,6 +188,7 @@ async function prepare(dir, { message, amend, seen, branch }, options, tries = 3
   // A session's git came between the look and this: look again. Its commit must not be the one that is amended.
   const moved = !!amend && await headId(root) !== amend;
   if (moved || await stampNow() !== stamp) return tries > 1 ? prepare(dir, { message, amend, seen, branch }, options, tries - 1) : { root, stale: true, changes };
+  await options?.own?.(root);
   committing.add(root);
   return { root, staged, before, branch: head.branch, args: ['-c', 'core.fsmonitor=', '-c', 'i18n.commitEncoding=UTF-8', ...off,
     'commit', '--quiet', '--cleanup=whitespace', ...(amend ? ['--amend'] : []), '-F', '-'] };
@@ -229,7 +231,7 @@ async function commit(dir, request, options) {
     let error = null;
     let stopped = false;
     await git.runBounded(args, root, {
-      env: { ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false' }, input: request.message, timeout: options?.timeoutMs || COMMIT_TIMEOUT_MS, hooks: true,
+      env: { ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false' }, input: request.message, timeout: options?.timeoutMs || COMMIT_TIMEOUT_MS, hooks: true, top: root,
       onStart: (stop) => stops.set(root, () => { stopped = true; stop(); }),
     }).catch((err) => { error = err; });
     stops.delete(root);

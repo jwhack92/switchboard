@@ -22,7 +22,7 @@
 
 **Changed files** is a button in the terminal header, and an entry in the right-click menu of a session. It lists the files the session and its agents changed or read with the file tools, and leads from a change to its place in the message history.
 
-- When a turn ends that changed files, the header says how many, also when it was interrupted. A click lists them, and **Review** opens them in the Changes view, where they are committed too. That view belongs to a project: for a folder that is in none, one question makes the project.
+- When a turn ends that changed files, the header says how many, also when it was interrupted. A click lists them, and **Review** opens them in the Changes view, where they are committed too. For a folder of a project made by hand that is the Git tab of the project, for any other the page **Changes**.
 - When another running session changed one of the same files in the last hour, the header says so.
 - **Have it reviewed by…**, in that list, puts the changed files at the prompt of another session, or into the field for a new one, with the request to say what is wrong and to change nothing. You read it, change it and send it. It names all of them, some hundred; when there are more, it says how many.
 - Files changed by a shell command are not seen.
@@ -38,6 +38,17 @@
 - **Copy as text** puts the page on the clipboard as short Markdown, for a stand-up or a handoff.
 
 Files changed by a shell command are only counted, since nothing says whose they are. Whether a pull request is merged is not known.
+
+## All folders: the page Changes
+
+The **Changes** icon over the list, or **Open Changes** in the quick switcher, shows everything that is not committed. The list has a heading for each folder or worktree with changes, the one changed last on top, with its files below and beside each file the session that changed it, where that is known. A click on a file or a folder opens it beside the list, in the view that the next part describes.
+
+- Looked at are the Git repositories of the folders with a session in the last 30 days, with their worktrees. A folder where everything is committed is not in the list. Two folders of one repository are one heading. A worktree that has lost its `.git` is not in the list, and nothing can be staged, committed, discarded, merged or pushed from it: Git would do it to the folder around it. `git worktree repair` in a terminal, in the main folder of the repository, brings it back. If it is meant to be a plain folder now, `git worktree prune` there makes Git forget the worktree. The same is true of a repository inside another one that has lost its `.git`. When such a folder is in a project and is meant to be a part of the outer repository now, remove it from the project and add it again. A worktree on another network share is not looked at.
+- What you stage, commit or discard is in the folder whose name and path stand at the top. Each folder keeps its own commit message until you commit.
+- The folders are looked at when the page opens, with **Refresh** (`F5`), and where a session changes a file while the page is open. The order on screen stays until you open the page again: what is new comes last, and nothing goes or is pushed down while the pointer moves over the list.
+- The search field finds folders, branches, files and sessions.
+- A folder on a drive that does not answer is named below the list, and the others do not wait for it.
+- The page of a project has **Changes** beside **Git history** when something in its repository is not committed.
 
 ## A whole repository: Changes
 

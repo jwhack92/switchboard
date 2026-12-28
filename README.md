@@ -37,7 +37,7 @@ On a Mac, use `Cmd` for `Ctrl`.
 4. **See what happened while you were away.** `Ctrl+Shift+S` shows what each session did since you last looked at it.
 5. **Use a text again.** `Ctrl+Shift+E` puts a saved prompt, a command or a skill at the prompt of the session.
 6. **Tell all of them something.** `Ctrl+Shift+Y` sends one message to all running sessions, each when it can take it.
-7. **Look at what changed.** **Changed files** in the terminal header lists the files of a session. The Git tab of a project has all changes, and commits them.
+7. **Look at what changed.** **Changed files** in the terminal header lists the files of a session. The **Changes** icon over the list has what is not committed in all your folders, and commits it.
 8. **Watch several at once.** `Ctrl+Shift+G` shows the open sessions as a grid. `Ctrl+Shift+N` opens another window.
 9. **Find an old conversation.** The box above the list finds words in all of them. **Message history** in the menu of a session shows one without starting it.
 10. **Stop for today.** Quitting asks first when a session still works. The next start offers to reopen your sessions.
@@ -53,8 +53,8 @@ On a Mac, use `Cmd` for `Ctrl`.
 - [Seeing what needs you](docs/what-needs-you.md): notifications, setting aside, voice, usage limits, memory and CPU
 - [Several windows and the session grid](docs/windows-and-grid.md): moving sessions, closing windows, full screen
 - [Reviewing what sessions changed](docs/reviewing-changes.md): message history, changed files, commits, worktrees, several attempts, merging, staying up to date with main, pull requests
-- [Agent files and notes](docs/notes.md): your own folders of notes, the links between them, and their graph
-- [Files beside the terminal, and IDE emulation](docs/files-and-ide.md): find and replace, files by hand, plans and agent files
+- [Notes](docs/notes.md): memory files, plans, handoffs and your own folders of notes in one list, the links between them, and their graph
+- [Files beside the terminal, and IDE emulation](docs/files-and-ide.md): find and replace, files by hand, plans and memory files
 - [Projects and tasks](docs/projects.md): folders, tracks, and the tasks of `tasks.json`
 - [Scheduled tasks](docs/schedules.md): sessions that start at set times
 - [Settings, keys and another computer](docs/settings.md): look, own keys, export and import, updates, the log
@@ -115,18 +115,19 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+F` | | Find. In a list of files: in all files of the folder | Terminal, editors, diffs, files, message history, Agents |
 | `Ctrl+F`, `/` | `Cmd+F`, `/` | Find a setting. `Enter` goes to the first one found, and saves what is typed into a field | Settings |
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
-| `F5` | same | Read the page again. Your place in it stays | Message history, Stats, Plans, Agent files |
+| `F5` | same | Read the page again. Your place in it stays | Message history, Stats, Notes |
 | `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
 | `B` | same | Bookmark the message, or take the bookmark off | Message history |
 | `N`, `P` | same | Next, previous bookmark | Message history |
 | `Ctrl+A` | | Select all loaded messages | Message history |
-| `Up`, `Down`, `Home`, `End` | same | Go through groups and files | Agent files list |
-| `Enter`, `Space` | same | Open the file; open or close the group | Agent files list |
-| `Right`, `Left` | same | Open, close a group; `Left` on a file goes to its group | Agent files list |
+| `Up`, `Down`, `Home`, `End` | same | Go through groups and files | Notes list |
+| `Enter`, `Space` | same | Open the file; open or close the group | Notes list |
+| `Right`, `Left` | same | Open, close a group; `Left` on a file goes to its group | Notes list |
 | `Up`, `Down` | same | Go through the notes that a link can mean | List under a link of a note |
 | `Up`, `Down`, `Left`, `Right` | same | Go to the next note on that side. `Home`: to the open one, or the one with the most links | Graph of the notes |
 | `Enter` | same | Open the note. In the filter: go to the picture | Graph of the notes |
 | `+`, `-`, `0` | same | Zoom in, zoom out, fit the picture to the window | Graph of the notes |
+| `Up`, `Down` | same | Go from project to project. `Enter` opens the page of one | Projects |
 | `Up`, `Down`, `Home`, `End` | same | Go through the agents and workflows. `Enter` shows the one that has the keyboard | List of agents |
 | `Enter` | same | Ask. `Shift+Enter`: new line | Question field of Ask the knowledge base |
 | `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown` | same | Go to a row. With `Shift`: choose up to there | Tidy up sessions |
@@ -149,8 +150,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+X`, then `Ctrl+V` | | Move it to the chosen folder; `Esc` before that lets go of it. `Ctrl+V` alone copies in the files that were copied outside | Files tab of a project |
 | `Ctrl+Z` | | Take back the last rename or move | Files tab of a project. In the Files panel next to a terminal: a rename |
 | `Up`, `Down`, `Home`, `End` | same | Go through sessions and folders. `Tab` goes to the buttons of a session | Sessions list |
-| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Move the folder or the group of folders up, down. A session too, when the order is **By hand** (View menu) | Sessions list |
-| `Enter` | same | Open the session; open or close the folder | Sessions list |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Move the folder or the group of folders up, down. A session too, when the order is **By hand** (View menu). On top: a card within its project, or from the header the whole project | Sessions list |
+| `Enter` | same | Open the session; open or close the folder. On the header of a project on top: its page | Sessions list |
 | `Right`, `Left` | same | Open, close a folder; `Left` on a session goes to its folder | Sessions list |
 | `Menu`, `Shift+F10` | same | Open the menu of the session or folder | Sessions list |
 | `Esc` | same | Back to the session on screen | Sessions list |
@@ -170,14 +171,14 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
 | `Ctrl+click`, `F12` | `Cmd+click`, `F12` | Open the file that is named there, or at the cursor | Editors |
 | `Ctrl+J` | | Go to symbol: a function, class or heading of the file. `Esc` goes back | Editors, previews |
-| `F5` | same | Read the changes, the history or the worktrees again | Git tab of a project, and the Git history of a session |
-| `N`, `P` | same | Next, previous change | Changes, on the Git tab of a project |
+| `F5` | same | Read the changes, the history or the worktrees again | Changes, Git tab of a project, Git history of a session |
+| `N`, `P` | same | Next, previous change | Changes, also on the Git tab of a project |
 | `F7`, `Shift+F7` | same | Next, previous change | A diff that a session shows next to its terminal |
-| `O` | same | Open the file at this change | Changes, on the Git tab of a project |
-| `E` | same | Edit the file in its diff, at this line. `Esc` goes back | Changes, on the Git tab of a project |
-| `T` | same | Take back this change: the file gets the lines from before | Changes, on the Git tab of a project |
-| `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
-| `S` | same | Stage the file; take it out of the index again | Changes, on the Git tab of a project |
+| `O` | same | Open the file at this change | Changes, also on the Git tab of a project |
+| `E` | same | Edit the file in its diff, at this line. `Esc` goes back | Changes, also on the Git tab of a project |
+| `T` | same | Take back this change: the file gets the lines from before | Changes, also on the Git tab of a project |
+| `R` | same | Mark the file as reviewed, or take the mark off | Changes, also on the Git tab of a project |
+| `S` | same | Stage the file; take it out of the index again | Changes, also on the Git tab of a project |
 | `Ctrl+Enter` | | Commit what is staged | Commit message in Changes |
 | `Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Ctrl+A` | `Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Cmd+A` | Select up to a file, one more, all. `Escape` selects none | List of files in Changes |
 | `Up`, `Down`, `Home`, `End` | same | Go through the files and folders. `Enter` shows a file | List of files in Changes |
@@ -213,6 +214,6 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Backspace` | same | Search all sessions again, not one folder or project | The empty search box over the Sessions list |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Graph of the notes, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, the details of a session, Agents, Ask the knowledge base, the page of a project, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol, the small window for answers |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Graph of the notes, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, the details of a session, Agents, Ask the knowledge base, the page of a project, all projects, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol, the small window for answers |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.

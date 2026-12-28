@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { walkFolder, chainEnds, createHandoffScan } = require('../knowledge-scan');
+const { walkFolder, chainEnds, inChains, createHandoffScan } = require('../knowledge-scan');
 
 function folder(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-kb-'));
@@ -100,6 +100,11 @@ test('chains: damaged entries are skipped, and paths are compared as Windows doe
   for (const p of ['c:/u/.CLAUDE/handoffs/a.md', 'C:\\U\\.claude\\handoffs\\A.md', '/c/U/.claude/handoffs/A.md']) assert.deepEqual(win(p), ['b.md'], p);
 });
 
+test('all handoffs are listed, and those that a later one followed say so', () => {
+  const all = inChains({ dir, files: [file('a'), file('b'), file('alone', 500)], latest: [{ slug: '-w-app', entries: [entry('s1', 'a', 's2'), entry('s2', 'b', null, '2026-01-02T00:00:00Z')] }], platform: 'linux' });
+  assert.deepEqual(all.map((h) => [path.posix.basename(h.path, '.md'), h.slug, h.followed]), [['b', '-w-app', false], ['a', '-w-app', true], ['alone', '', false]]);
+});
+
 test('the handoffs on disk: a damaged list keeps what it said before, a missing folder is empty', async (t) => {
   const { root, write } = folder(t);
   const scan = createHandoffScan({ dir: root });
@@ -108,12 +113,12 @@ test('the handoffs on disk: a damaged list keeps what it said before, a missing 
   write('notes.txt');
   write('sub/c.md');
   const say = (text) => write('latest/-w-app.json', text);
-  const list = async () => (await scan()).files.map((f) => path.basename(f.path)).sort();
+  const list = async () => (await scan()).files.filter((f) => !f.followed).map((f) => path.basename(f.path)).sort();
   say(JSON.stringify({ entries: [{ session_id: 's1', path: path.join(root, 'a.md'), consumed_by: 's2' }, { session_id: 's2', path: path.join(root, 'b.md') }] }));
   assert.deepEqual(await list(), ['b.md']);
   say('{"entries": [{"sess');
   assert.deepEqual(await list(), ['b.md'], 'it is being written just now');
-  assert.deepEqual((await createHandoffScan({ dir: root })()).files.length, 2, 'never read: every file is a chain of its own');
+  assert.deepEqual((await createHandoffScan({ dir: root })()).files.map((f) => f.followed), [false, false], 'never read: every file is a chain of its own');
   fs.rmSync(path.join(root, 'latest'), { recursive: true });
   assert.deepEqual(await list(), ['a.md', 'b.md']);
   assert.deepEqual(await createHandoffScan({ dir: path.join(root, 'gone') })(), { state: 'ok', error: '', real: path.join(root, 'gone'), files: [], older: 0, large: 0 });

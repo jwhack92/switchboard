@@ -34,19 +34,22 @@ function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees,
     return place.folder;
   }
 
+  /** What asks whether Git still answers for the checkout of this place. Rejects when it does not now (projects.js). */
+  const hold = (place, folder) => (typeof place?.session === 'string' || typeof place?.folder === 'string' ? projects.holdCheckout(null, folder) : projects.holdCheckout(place.projectId, place.folderPath));
+
   const actions = {
     /** Without branches: the one that is checked out in the folder. */
-    async look(folder, _by, request) {
+    async look(folder, _by, _own, request) {
       if (request?.branches?.length || (request?.bring && request.into)) return land.look(folder, request);
       const { branch } = await require('./git').folderBranch(folder) || {};
       if (!branch) throw new Error('This folder is on no branch, so there is nothing to merge. Make a branch in it first.');
       return land.look(folder, request?.bring ? { bring: true, into: branch } : { ...request, branches: [branch] });
     },
-    merge: (folder, by, request) => land.merge(folder, request, { by }),
+    merge: (folder, by, own, request) => land.merge(folder, request, { by, own }),
     merges: async (folder) => ({ merges: await land.merges(folder) }),
-    undo: (folder, _by, id) => land.undo(folder, id),
-    behind: (folder, _by, request) => main.behind(folder, { branches: request?.branches }),
-    fetch: (folder, by) => main.fetch(folder, { by }),
+    undo: (folder, _by, own, id) => land.undo(folder, id, { own }),
+    behind: (folder, _by, _own, request) => main.behind(folder, { branches: request?.branches }),
+    fetch: (folder, by, own) => main.fetch(folder, { by, own }),
   };
 
   const CHANGES = new Set(['merge', 'undo', 'fetch']);
@@ -59,8 +62,9 @@ function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees,
       if (action === 'stop-fetch') { main.stop(by); return { ok: true }; }
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
       folder = folderOf(place);
-      const answer = await actions[action](folder, by, ...args);
-      if (CHANGES.has(action)) told(event, folder, { wide: true });
+      const own = await hold(place, folder);
+      const answer = await actions[action](folder, by, own, ...args);
+      if (CHANGES.has(action)) told(event, folder, { wide: true }); else await own.look(); // a look takes its time
       return { ok: true, ...answer };
     } catch (err) {
       if (err.partly) told(event, folder, { wide: true });

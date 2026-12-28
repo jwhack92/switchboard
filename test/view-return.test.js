@@ -8,11 +8,11 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const { ROOT } = require('../test-support/source-cut');
+const { ROOT, cut } = require('../test-support/source-cut');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
-const VIEWS = ['placeholder', 'terminal-area', 'terminal-header', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer', 'ask-viewer', 'folder-viewer', 'project-viewer'];
+const VIEWS = ['placeholder', 'terminal-area', 'terminal-header', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer', 'ask-viewer', 'folder-viewer', 'overview-viewer', 'changes-viewer', 'project-viewer'];
 
 /** A page that shows `shown` (id: display); every other view is hidden. */
 function boot(shown, { active = null, open = active ? [active] : [], grid = false, task = null } = {}) {
@@ -37,7 +37,7 @@ function boot(shown, { active = null, open = active ? [active] : [], grid = fals
   const focus = [];
   const page = { activeElement: { inSettings: true }, getElementById: (id) => (elements[id] ||= element('')) };
   const ctx = vm.createContext({
-    window, activeTaskView: task, document: page,
+    window, activeTaskView: task, activeTab: 'sessions', document: page,
     restoreFocusAfterAppDialog: (previous) => focus.push(previous),
     sessionStorage: { getItem: (key) => storage[key] ?? null },
     ...require('../test-support/no-notify-settings'), escapeHtml: String, nameFields() {}, shortProjectPath: String, clampNum: (n) => n, TERMINAL_THEMES: {}, PERMISSION_MODES: [], DANGEROUS_SKIP: 'skip',
@@ -95,6 +95,59 @@ test('closing Settings gives the keyboard back, but not out of a field the user 
   await stats.openSettings();
   await stats.close();
   assert.deepEqual(stats.focus, []);
+});
+
+test('a page with projects takes the keyboard again when Settings over it close, but not from a field', async () => {
+  for (const [name, id] of [['ProjectsOverview', 'overview-viewer'], ['FolderPage', 'folder-viewer']]) {
+    const p = boot({ [id]: 'flex' }, { active: 'a' });
+    let shown = 0;
+    p.window[name] = { isOpen: () => p.views()[id] === 'flex', showAgain: () => { shown += 1; }, hide() {} };
+    p.window.keyboardSomewhere = () => { p.focus.push('tab'); };
+    await p.openSettings();
+    await p.close();
+    assert.deepEqual([shown, p.focus], [1, []], name);
+    await p.openSettings();
+    p.page.activeElement = { name: 'search' };
+    await p.close();
+    assert.deepEqual([shown, p.focus], [1, ['tab']], name);
+  }
+});
+
+test('who went to the notes while Settings covered all projects or Changes gets the terminal beside them, and not that page again', async () => {
+  for (const [name, id] of [['ProjectsOverview', 'overview-viewer'], ['ChangesPage', 'changes-viewer']]) for (const [page, after] of [[{ active: 'a' }, { 'terminal-area': '' }], [{}, { placeholder: '', 'terminal-area': '' }]]) {
+    const p = boot({ [id]: 'flex' }, page);
+    const at = (id) => p.page.getElementById(id);
+    p.window[name] = { isOpen: () => p.views()[id] === 'flex', show: () => assert.fail('it changes the tab'), showAgain: () => assert.fail('it changes the tab'), hide: () => p.set(id, 'none') };
+    Object.assign(p.ctx, {
+      [name]: p.window[name], planViewer: at('plan-viewer'), statsViewer: at('stats-viewer'), memoryViewer: at('memory-viewer'), settingsViewer: at('settings-viewer'), jsonlViewer: at('jsonl-viewer'),
+      terminalArea: at('terminal-area'), placeholder: at('placeholder'), gridViewActive: false, openSessions: p.window._openSessions, activeSessionId: page.active || null,
+    });
+    vm.runInContext(cut('public/projects-view.js', 'function showPaneAfterProject() {', '/**\n * Re-render whatever project view'), p.ctx);
+    await p.openSettings();
+    p.ctx.activeTab = 'memory'; // the click leaves the pane as it is (app.js)
+    await p.close();
+    assert.deepEqual([p.views(), p.focus], [after, [null]]);
+  }
+});
+
+test('Settings over the page Changes put it away and bring it back, with what was written meanwhile', async () => {
+  const p = boot({ 'changes-viewer': 'flex' }, { active: 'a' });
+  p.ctx.activeTab = 'changes';
+  let drawn = 0;
+  p.window.ChangesPage = { isOpen: () => p.views()['changes-viewer'] === 'flex', hide: () => p.set('changes-viewer', 'none'), show: () => { drawn += 1; } };
+  p.window.keyboardSomewhere = () => { p.focus.push('somewhere'); };
+  await p.openSettings();
+  assert.deepEqual([p.views(), p.settingsShown()], [{}, true]);
+  await p.close();
+  assert.deepEqual([p.views(), drawn, p.focus], [{ 'changes-viewer': 'flex' }, 1, ['somewhere']]);
+  // The form that was left with something typed in it, by Back.
+  await p.openSettings();
+  p.set('settings-viewer', 'none');
+  p.set('changes-viewer', 'flex');
+  assert.equal(p.window.returnToSettings('global', undefined), true);
+  assert.deepEqual(p.views(), {});
+  await p.close();
+  assert.deepEqual(p.views(), { 'changes-viewer': 'flex' });
 });
 
 test('a session that ended behind Settings leaves the placeholder, a view that covered it stays', async () => {

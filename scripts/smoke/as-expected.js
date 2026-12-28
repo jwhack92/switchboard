@@ -77,7 +77,7 @@ async function runChecks(run, out, results) {
     root = await page.eval(`findTreeProject(${js(project)}).root`);
     fs.writeFileSync(path.join(root, 'plan-tracker.md'), `# Plan\n\n${Array.from({ length: 16 }, (_, i) => `## Phase ${i + 1}: Part ${i + 1}\n- [ ] Do ${i + 1}\n`).join('\n')}`);
     fs.writeFileSync(path.join(root, 'todos.md'), Array.from({ length: 12 }, (_, i) => `- [ ] Order rope ${i + 1}\n`).join(''));
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`clickTab('projects'); 1`);
     await page.waitFor('all of them', `document.querySelectorAll('#projects-content .proj-row').length === ${PROJECTS}`);
     await page.click('#projects-content .proj-row:last-child', 'the last project');
     await page.waitFor('its page', `projectsUi.selectedProjectId === document.querySelector('#projects-content .proj-row:last-child').dataset.projectId && (${shown('#project-viewer')})`);

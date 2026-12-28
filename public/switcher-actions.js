@@ -197,7 +197,8 @@ function switcherActions(here) {
   add(true, 'start-sets', 'Start sets: start, edit or delete one', () => window.StartSets.open(), { also: 'morning group several' });
   add(true, 'save-set', 'Save as a start set…', () => window.StartSets.save(), { also: 'morning remember open group' });
   add(true, 'add-project', 'Add folder…', onPage(() => showAddProjectDialog()), { also: 'new project open' });
-  add(true, 'new-project', 'New project: folders, tracks and a plan…', onPage(() => showNewProjectDialog()), { also: 'create projects tab' });
+  add(true, 'new-project', 'New project: folders, tracks and a plan…', onPage(() => showNewProjectDialog()), { also: 'create by hand' });
+  add(!!window.ProjectsOverview && (view !== 'projects' || covered), 'projects', 'Projects: what waits, what runs, and where each stands', onPage(() => window.ProjectsOverview.open()), { also: 'overview all folders tab' });
   for (const { path, name, where } of window.FolderPage?.ways() || []) add(true, `page-${path}`, `Project ${name}`, onPage(() => window.FolderPage.open(path)), { where, also: 'page open', asked: name });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
   if (view === 'grid' && !covered) add(true, 'grid', 'Leave the session grid', toggleGridView, { also: 'overview hide', shortcut: AppKeys.label('grid') });
@@ -206,7 +207,9 @@ function switcherActions(here) {
     { also: 'overview', shortcut: view === 'session' && !covered ? AppKeys.label('grid') : '' });
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
-  add(true, 'note-graph', 'Graph of the notes and their links', onPage(() => { clickTab('memory'); openNoteGraph(); }), { also: 'map network connections agent files' });
+  add(view !== 'changes' || covered, 'changes', 'Open Changes', onPage(() => window.ChangesPage.open()), { also: 'git uncommitted diff review commit' });
+  add(true, 'notes', 'Open Notes', onPage(() => clickTab('memory')), { also: 'plans agent files handoffs knowledge claude.md' });
+  add(true, 'note-graph', 'Graph of the notes and their links', onPage(() => { clickTab('memory'); openNoteGraph(); }), { also: 'map network connections' });
   add(!!window.AskPage && (view !== 'ask' || covered), 'ask', 'Ask the knowledge base', () => window.AskPage.open(), { also: 'question answer notes search wiki documentation', shortcut: AppKeys.label('ask') });
   add(!processView, 'processes', 'Processes: what is still open, memory and CPU', onPage(openProcessView), { also: 'show stop close end of day uncommitted' });
   add(!window.CloudSessions.isOpen(), 'cloud', 'Cloud sessions', () => window.CloudSessions.open(), { also: 'claude.ai web remote attach teleport' });

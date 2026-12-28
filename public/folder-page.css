@@ -2,7 +2,6 @@
    sessions. Its bar with Close is that of the other pages. Loaded after ask-page.css. */
 
 #folder-viewer { position: absolute; inset: 0; display: flex; background: var(--c-ground); color: var(--c-text-84b); font-size: 13px; color-scheme: var(--scheme); }
-.sidebar-tab[hidden] { display: none; }
 
 .folder-page { display: flex; flex: 1; min-width: 0; flex-direction: column; }
 .folder-head { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; border-bottom: 1px solid rgb(var(--c-veil) / 0.06); background: var(--c-raised-21); }
@@ -70,10 +69,6 @@
 .folder-session[data-state="error"] .folder-state { color: var(--c-failed-82); }
 .folder-session[data-state="ready"] .folder-state { color: var(--c-running-84b); }
 .folder-more { min-height: 28px; margin-top: 6px; border: 0; padding: 0 2px; background: none; color: var(--c-accent-82); font: inherit; cursor: pointer; }
-
-/* ---- The way to it on a card: only the words, so that the band beside them opens the session ---- */
-.card-project { max-width: 100%; overflow: hidden; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-overflow: ellipsis; vertical-align: top; cursor: pointer; }
-.card-project:hover { text-decoration: underline; }
 
 @container split (max-width: 620px) {
   .folder-column { padding: 18px 16px 40px; }

@@ -87,7 +87,7 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
   await hasKeyboard(page, id, 'after the menu');
   await page.enter();
 
-  await checkAtWorktree({ page, run, out, set, looks });
+  await checkAtWorktree({ page, run, out, set, looks, mine: looksAtMine });
 
   // Turned off and on, it is looked at when it is due and not before; off, nothing is left of it.
   await set(false);
@@ -102,7 +102,7 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
 }
 
 /** The worktree of its branch says the same, though no session was ever in it, and GitHub is not asked for that. */
-async function checkAtWorktree({ page, run, out, set, looks }) {
+async function checkAtWorktree({ page, run, out, set, looks, mine }) {
   const repo = path.join(path.dirname(run.harbor), 'pull yard'), tree = path.join(path.dirname(run.harbor), 'pull berth');
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', '-c', 'commit.gpgSign=false', ...args], { cwd: repo, env: run.env, stdio: 'pipe' });
   fs.mkdirSync(repo);
@@ -116,8 +116,8 @@ async function checkAtWorktree({ page, run, out, set, looks }) {
   const isSaid = (text) => page.waitFor(`"${text}" at the worktree`, `[...document.querySelectorAll('.wt-row')].map((row) => row.dataset.path + '=' + (row.querySelector('.wt-pull')?.textContent || '')).join('|') === ${JSON.stringify(`${repo}=|${tree}=${text}`)}`, 20000);
   try {
     await page.eval('loadProjects()');
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
-    const before = looks().length;
+    await page.eval(`clickTab('projects'); 1`);
+    const before = mine();
     await page.eval(`selectProject(${id}, { tab: 'git' }); 1`);
     await page.click('#git-workspace-worktrees-tab', 'Worktrees');
     await isSaid('#41 open, 1 check failed');
@@ -135,7 +135,7 @@ async function checkAtWorktree({ page, run, out, set, looks }) {
     await page.waitFor('the keyboard to stay', `document.activeElement?.className === 'wt-pull'`);
     await set(true);
     await isSaid('#41 open, 1 check failed');
-    if (looks().length !== before) throw new Error('GitHub was asked for the worktree');
+    if (mine() !== before) throw new Error(`GitHub was asked for the worktree: ${looks().join(', ')}`);
   } finally {
     await page.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
     await page.eval(`window.api.deleteProject(${id}).then(() => loadProjects())`);

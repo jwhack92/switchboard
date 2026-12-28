@@ -39,20 +39,22 @@ function registerPullMakeIpc({ ipcMain, log, projects, cachedFolder, liveFolder,
     if (made.add({ url: pull.url, repo, branch }, ids, keptOf)) changed();
   }
 
+  // own: asks whether Git still answers for the checkout of this place (projects.js, holdCheckout).
   const actions = {
     facts: (folder) => pulls.facts(folder),
-    async look(folder, _event, place, request) {
+    async look(folder, _event, own, place, request) {
       const answer = await pulls.look(folder, { into: request?.into });
+      await own.look(); // before anything is kept of it
       if (answer.existing) keep(answer.existing, answer, place, request?.sessions);
       return answer;
     },
-    async make(folder, event, place, request) {
+    async make(folder, event, own, place, request) {
       const page = event.sender;
       const by = page.id; // it has none any more when it is gone
       // Its window is closed: nobody could press Stop, or hear how it ends.
       const end = () => pulls.stop(by);
       page.once('destroyed', end);
-      const answer = await pulls.make(folder, request, { by }).finally(() => page.removeListener('destroyed', end));
+      const answer = await pulls.make(folder, request, { by, own }).finally(() => page.removeListener('destroyed', end));
       const pull = answer.pull || answer.existing;
       if (pull) keep(pull, answer, place, request?.sessions);
       if (answer.pushed) told(event, folder, { wide: true });
@@ -69,7 +71,11 @@ function registerPullMakeIpc({ ipcMain, log, projects, cachedFolder, liveFolder,
     try {
       if (action === 'stop') { pulls.stop(event.sender.id, request); return { ok: true }; }
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
-      return { ok: true, ...await actions[action](folderOf(place), event, place, request) };
+      const folder = folderOf(place);
+      const own = await (typeof place?.session === 'string' ? projects.holdCheckout(null, folder) : projects.holdCheckout(place.projectId, place.folderPath));
+      const answer = await actions[action](folder, event, own, place, request);
+      if (action === 'facts') await own.look();
+      return { ok: true, ...answer };
     } catch (err) { return failure(action, err); }
   });
   ipcMain.handle('pull-log', async (_event, url) => {

@@ -116,7 +116,7 @@ async function checkFoldAll({ page, session, picture }) {
   if (error) throw new Error(error);
   fs.mkdirSync(path.join(project.root, 'stairs', 'upper'), { recursive: true });
   fs.writeFileSync(path.join(project.root, 'stairs', 'upper', 'step.txt'), 'one\n');
-  await page.eval('document.querySelector(\'.sidebar-tab[data-tab="projects"]\').click(); loadProjects()');
+  await page.eval('clickTab(\'projects\'); loadProjects()');
   await page.eval(`selectProject(${JSON.stringify(project.id)}, { tab: 'files' })`);
   const has = '[...document.querySelectorAll(".ws-file-row")].some((el) => el.dataset.rel.endsWith("step.txt"))';
   await page.click('#ws-files-fold', 'the button over the tree');
@@ -178,7 +178,7 @@ async function checkFolderMoved({ page, run, session, outsideDir, sleep, picture
   fs.unlinkSync(path.join(outsideDir, 'folder'));
 }
 
-/** Skills on the page of agent files: one of the user and one of a project, opened from the list. */
+/** Skills on the Notes page: one of the user and one of a project, opened from the list. */
 async function checkSkills({ page, run, picture }) {
   const write = (dir, name) => {
     fs.mkdirSync(path.join(dir, '.claude', 'skills', name), { recursive: true });
@@ -186,7 +186,8 @@ async function checkSkills({ page, run, picture }) {
   };
   write(run.home, 'tide-table');
   write(run.harbor, 'paint-boats');
-  await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Agent files');
+  await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Notes');
+  await page.click('#note-kinds [data-kind="all"]', 'All'); // a kind that was chosen before is kept
   for (const name of ['tide-table', 'paint-boats']) {
     const item = `.memory-item[data-filepath*="${name}"]`;
     await page.waitFor(`the skill ${name}`, `document.querySelector(${JSON.stringify(item + ' .session-summary')})?.textContent === '${name}'`);

@@ -14,7 +14,7 @@ async function runChecks(run, out, results) {
   let page = null;
   let app = null;
   const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
-  const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+  const tab = (name) => (name === 'projects' ? page.eval(`clickTab('projects'); 1`) : page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`));
 
   await check('a first start says what to do', async () => {
     app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
@@ -27,10 +27,13 @@ async function runChecks(run, out, results) {
   });
 
   await check('every view without content has words and a button', async () => {
-    if (await page.eval(shown('.sidebar-tab[data-tab="projects"]'))) throw new Error('the tab Projects is there without a project');
-    for (const [name, id] of [['plans', 'folder'], ['memory', 'folder']]) {
-      await tab(name);
-      await page.waitFor(`the button in ${name}`, shown(button(id)));
+    await page.click('.sidebar-tab[data-tab="projects"]', 'the tab Projects');
+    await page.waitFor('a way to add a folder among the projects', `${shown('#overview-viewer .overview-empty button')} && document.querySelector('.overview-empty').textContent.startsWith('No projects yet')`);
+    await tab('memory');
+    for (const [name, title] of [['all', 'No notes yet'], ['plan', 'No plans yet']]) {
+      await page.click(`#note-kinds [data-kind="${name}"]`, name);
+      await page.waitFor(`the words of ${name}`, `document.getElementById('placeholder').textContent.includes('${title}')`);
+      await page.waitFor(`the button in ${name}`, shown(button('folder')));
     }
     // Behind another page it is not there for Tab either.
     const seen = 'getComputedStyle(document.getElementById("placeholder")).visibility';

@@ -227,7 +227,7 @@
         ]) },
       ],
       [
-        { label: 'Archive all sessions…', icon: icon.archive, disabled: allArchived, title: allArchived ? 'None is left to archive' : '', onClick: act.archiveAll },
+        { label: 'Archive all sessions…', icon: icon.archive, disabled: allArchived, title: allArchived ? 'None of its own is left to archive' : '', onClick: act.archiveAll },
         act.removeTree && { label: 'Remove worktree…', icon: icon.remove, onClick: act.removeTree },
         act.stopAll, // of folder-stop.js, while something runs there
       ],

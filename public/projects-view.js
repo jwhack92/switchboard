@@ -974,10 +974,13 @@ function leaveProjectViews() {
 }
 
 /**
- * Plans and Agent files show their list and leave the pane as it is. Coming from
+ * The Notes page shows its list and leaves the pane as it is. Coming from
  * the page of a project, which has just gone, there was nothing left in it.
+ * The overview of all projects and the Changes belong to icons of their own and go too.
  */
 function showPaneAfterProject() {
+  globalThis.ProjectsOverview?.hide();
+  globalThis.ChangesPage?.hide();
   if ([planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer].some((el) => el.style.display !== 'none') || globalThis.AskPage?.isOpen() || globalThis.FolderPage?.isOpen()) return;
   terminalArea.style.display = '';
   if (gridViewActive) markGridCardAgain();
@@ -1042,7 +1045,7 @@ function ensureWorkingTerminalVisible(project, { refit = false } = {}) {
   if (!projectsUi.working || gridViewActive || activeTaskView || !activeSessionId) return;
   // The transcript occupies the same content pane as the terminal, and the
   // settings lie over it: with the terminal back they had no room left.
-  if (jsonlViewer.style.display !== 'none' || settingsViewer.style.display !== 'none' || globalThis.AskPage?.isOpen() || globalThis.FolderPage?.isOpen()) return;
+  if (jsonlViewer.style.display !== 'none' || settingsViewer.style.display !== 'none' || globalThis.AskPage?.isOpen() || globalThis.FolderPage?.isOpen() || globalThis.ProjectsOverview?.isOpen() || globalThis.ChangesPage?.isOpen()) return;
   const entry = openSessions.get(activeSessionId);
   const session = sessionMap.get(activeSessionId) || entry?.session;
   const rememberedHere = projectNavigation(project).mode === 'session' &&
@@ -4552,8 +4555,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     setProjectTab(projectsUi.selectedProjectId, 'overview');
     saveProjectsUi();
     await loadProjects();
-    const tab = document.querySelector('.sidebar-tab[data-tab="projects"]');
-    if (tab && activeTab !== 'projects') tab.click();
+    if (activeTab !== 'projects') clickTab('projects');
     else showProjectOverview();
     if (result.errors?.length) {
       await alertDialog(`${result.errors.join('\n')}\n\nAttach these folders again in the settings of the project, under Folders.`, { title: 'Some worktrees are missing' });

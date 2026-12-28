@@ -168,3 +168,75 @@ test('a file with keys, and one that is very long, stay in the window', () => {
   viewer.open('.env', env, 'A=1\n');
   assert.equal(viewer.getContent(), 'A=1\nB=2');
 });
+
+// --- Of a file that was deleted meanwhile ---
+
+test('typed text of a deleted file is there after a restart, and after its window was closed', () => {
+  const open = ['w1', 'w2'];
+  const draftsOf = windowsOf(open);
+  const disk = new Map([[A, 'a\n'], [B, 'b\n']]);
+  const second = boot(draftsOf('w2'), disk).panel();
+  const other = second.holdsUnsaved.bind(second);
+  const first = boot(draftsOf('w1'), disk);
+  const panel = first.panel();
+  panel.open('a.md', A, 'a\n');
+  type(panel, 'mine');
+  first.soon();
+  assert.equal(first.panel().holdsUnsaved(A), false, 'it is in the other panel of this window, and this one would open empty');
+  disk.delete(A);
+  assert.equal(other(A), false, 'its window is still there');
+  first.reload();
+  open.shift(); // closed
+  assert.equal(other(A), true);
+  second.openKept('a.md', A);
+  assert.deepEqual([second.getContent(), notice(second)], ['a\nmine', 'goneTyped']);
+  second.destroy();
+  assert.equal(other(A), true);
+});
+
+test('what a reload brought is held by whichever panel is asked', () => {
+  const drafts = windowsOf(['w1'])('w1');
+  const disk = new Map([[A, 'a\n']]);
+  const page = boot(drafts, disk);
+  const panel = page.panel();
+  panel.open('a.md', A, 'a\n');
+  type(panel, 'mine');
+  page.reload();
+  disk.delete(A);
+  const next = boot(drafts, disk);
+  const viewer = next.panel();
+  assert.deepEqual([viewer.hasTyped(A), viewer.hasTyped(B)], [true, false]);
+  viewer.openKept('a.md', A);
+  assert.deepEqual([viewer.getContent(), notice(viewer)], ['a\nmine', 'goneTyped']);
+  next.window.confirmDialog = async () => true;
+  return viewer._throwAway().then(() => {
+    next.soon();
+    assert.deepEqual([viewer.holdsUnsaved(A), drafts.places('file:')], [false, []], 'nor on the disk');
+  });
+});
+
+test('isTextLeft: also what another window had only in memory, which comes with the answer of main', () => {
+  const { createTypedDrafts } = require('../public/typed-drafts');
+  const store = () => { const map = new Map(); return { get length() { return map.size; }, key: (i) => [...map.keys()][i] ?? null, getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) }; };
+  const disk = store();
+  const [first, here] = [store(), store()];
+  createTypedDrafts({ disk, here: first, windows: () => ({ own: 'w1', open: ['w1'] }) }).keepLoose('file:secret.md', 'mine');
+  const drafts = createTypedDrafts({ disk, here, windows: () => { for (let i = 0; i < first.length; i++) here.setItem(first.key(i), first.getItem(first.key(i))); return { own: 'w2', open: ['w2'] }; } });
+  assert.equal(drafts.isLeft('file:secret.md'), true);
+});
+
+test('isTextLeft: a window that is gone left text of this file; nothing is taken for the question', () => {
+  const open = ['w1', 'w2'];
+  const draftsOf = windowsOf(open);
+  const disk = new Map([[A, 'a\n']]);
+  const first = boot(draftsOf('w1'), disk);
+  const second = boot(draftsOf('w2'), disk);
+  const panel = first.panel();
+  panel.open('a.md', A, 'a\n');
+  type(panel, 'mine');
+  first.soon();
+  assert.equal(second.window.isTextLeft(A), false);
+  open.shift();
+  assert.deepEqual([second.window.isTextLeft(A), second.window.isTextLeft(B), second.window.isTextLeft(A)], [true, false, true]);
+  assert.equal(second.panel().holdsUnsaved(A), true);
+});

@@ -36,7 +36,8 @@ async function runChecks(run, out, results) {
   let page = null;
   const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
   const same = (what, is, should) => { if (JSON.stringify(is) !== JSON.stringify(should)) throw new Error(`${what}: ${JSON.stringify(is)}, not ${JSON.stringify(should)}`); };
-  const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+  const tab = (name) => (name === 'projects' ? page.eval(`clickTab('projects'); 1`) : page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`));
+  const kind = (name) => page.click(`#note-kinds [data-kind="${name}"]`, `the kind ${name}`);
   const f5 = () => page.key('F5', { keyCode: 116 });
   const heights = (selector) => page.eval(`[...document.querySelectorAll('${selector}')].map((el) => Math.round(el.getBoundingClientRect().height))`);
 
@@ -68,30 +69,34 @@ async function runChecks(run, out, results) {
   });
 
   await check('a plan is one line, two only where another has its name; the open one, the place and the keyboard stay', async () => {
-    await tab('plans');
+    await tab('memory');
+    await kind('plan');
     await page.waitFor('the plans', `document.querySelectorAll('.plan-item').length === ${PLANS}`);
+    await page.eval('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(1))))'); // a row has its height once it was laid out
     const [first, second, third] = await heights('.plan-item');
     if (first !== second || third >= first || third > 40) throw new Error(`the rows are ${first}, ${second} and ${third} high`);
     await page.click('.plan-item:nth-child(5)', 'the fifth plan');
-    const state = `({ top: plansContent.scrollTop, open: document.querySelector('.plan-item.active')?.dataset.filename, keys: document.activeElement.dataset.filename })`;
+    // top: where the open one is on screen. What is new comes in over it, and must not push it down.
+    const state = `({ top: Math.round((document.querySelector('.plan-item.active')?.getBoundingClientRect().top || 0) - memoryContent.getBoundingClientRect().top), open: nameOfPath(document.querySelector('.plan-item.active')?.dataset.filepath || ''), keys: nameOfPath(document.activeElement.dataset.row || '') })`;
     await page.waitFor('it to be open', `${shown('#plan-viewer')} && !!document.querySelector('.plan-item.active')`);
-    await page.eval(`plansContent.querySelector('.plan-item.active').focus(); plansContent.scrollTop = 60`);
+    await page.eval(`focusMemoryRow(memoryContent.querySelector('.plan-item.active [data-row]')); memoryContent.scrollTop = 60`);
     const before = await page.eval(state);
-    same('the open one', [before.open, before.keys, before.top], ['calm-harbor-4.md', 'calm-harbor-4.md', 60]);
+    same('the open one', [before.open, before.keys, await page.eval('memoryContent.scrollTop')], ['calm-harbor-4.md', 'calm-harbor-4.md', 60]);
     fs.writeFileSync(path.join(run.home, '.claude', 'plans', 'new.md'), '# A plan from now\n');
     await f5();
     await page.waitFor('the new one', `document.querySelector('.plan-item').textContent.startsWith('A plan from now')`);
     same('after F5', await page.eval(state), before);
     await tab('sessions');
-    await tab('plans');
+    await tab('memory');
     await page.waitFor('the plans again', `document.querySelectorAll('.plan-item').length === ${PLANS + 1} && !!document.querySelector('.plan-item.active')`);
     await sleep(300);
-    same('after another tab', await page.eval(`[plansContent.scrollTop, document.querySelector('.plan-item.active').dataset.filename]`), [60, before.open]);
+    const after = await page.eval(state);
+    same('after another tab', [after.top, after.open], [before.top, before.open]);
     await picture();
   });
 
-  await check('the agent files are one line each, with the graph beside the search', async () => {
-    await tab('memory');
+  await check('the memory files are one line each, with the graph beside the search', async () => {
+    await kind('memory');
     await page.waitFor('them', `document.querySelectorAll('.memory-item').length === 2`);
     if ((await heights('.memory-item')).some((height) => height > 40)) throw new Error(`the rows are ${await heights('.memory-item')} high`);
     const [field, button] = await page.eval(`['search-input', 'note-graph-btn'].map((id) => { const { top, right, left } = document.getElementById(id).getBoundingClientRect(); return { top: Math.round(top), left, right }; })`);
@@ -135,10 +140,11 @@ async function runChecks(run, out, results) {
   await check('at 800 pixels and 200 percent nothing runs out of these lists', async () => {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 2, mobile: false });
     try {
-      for (const [name, item] of [['plans', '.plan-item'], ['memory', '.memory-item']]) {
-        await tab(name);
+      for (const [name, item] of [['plan', '.plan-item'], ['memory', '.memory-item'], ['all', '.memory-item']]) {
+        await tab('memory');
+        await kind(name);
         await page.waitFor(name, `!!document.querySelector('${item}')`);
-        same(`${name}: out of the sidebar`, await page.eval(`[...document.querySelectorAll('#sidebar-tools button, ${item} *')].filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > document.getElementById('sidebar').getBoundingClientRect().right).map((el) => el.id || el.className)`), []);
+        same(`${name}: out of the sidebar`, await page.eval(`[...document.querySelectorAll('#sidebar-tools button, #note-kinds button, ${item} *')].filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > document.getElementById('sidebar').getBoundingClientRect().right).map((el) => el.id || el.className)`), []);
       }
       await picture();
     } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }

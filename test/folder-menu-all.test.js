@@ -26,7 +26,7 @@ function bootStop({ running, busy = [], states = {}, worktrees = [], yes = true,
     confirmStopWork: async (project, work, { goesOn }) => { said.push(goesOn); asked.push(plain({ name: project.name, ids: work.sessions.map((s) => s.sessionId), busy: work.busy.map((s) => s.sessionId), tasks: work.tasks })); meanwhile(active); return yes; },
     stopRunningWork: async (work) => { stopped.push(...work.sessions.map((s) => s.sessionId)); assert.equal(work.tasks.length, 0); }, loadProjects() {},
   } });
-  return { item: (folder = '/w/harbor') => ctx.window.FolderStop.item(folder), asked, said, stopped, sessions, active };
+  return { item: (folder = '/w/harbor', onTop = undefined) => ctx.window.FolderStop.item(folder, onTop), asked, said, stopped, sessions, active };
 }
 
 test('stop all: only where something runs, with how many; one question names them, and only those of this folder stop', async () => {
@@ -59,6 +59,19 @@ test('stop all: one that works in another window is said to work, and one whose 
   assert.equal(page.item().hint, '3 running, 2 working');
   await page.item().onClick();
   assert.deepEqual(page.asked[0].busy, ['a', 'b']);
+});
+
+test('stop all: a header on top stops what runs under it, also in worktrees, and says what is not under it and goes on', async () => {
+  const [d, e, f] = ['d', 'e', 'f'].map((sessionId) => ({ sessionId }));
+  const trees = (folder) => [{ projectPath: `${folder}/.claude/worktrees/one`, sessions: [d, e, f] }];
+  // e has no card on top, as an attempt at a task.
+  const far = bootStop({ running: ['a', 'd', 'e'], worktrees: trees('/w/far') });
+  assert.equal(far.item('/w/far', [d, f]).hint, '1 running');
+  await far.item('/w/far', [d, f]).onClick();
+  assert.deepEqual([far.said, far.stopped], [['1 more runs in its worktrees and goes on.'], ['d']]);
+  const both = bootStop({ running: ['a', 'd'], worktrees: trees('/w/harbor') });
+  await both.item('/w/harbor', [both.sessions[0], d]).onClick();
+  assert.deepEqual([both.said, both.stopped], [[''], ['a', 'd']], 'one that is under it and of the folder is stopped once');
 });
 
 test('stop all: the question says what goes on in the worktrees of the folder, which stand under it in the list', async () => {

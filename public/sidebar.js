@@ -186,17 +186,23 @@ function addHeaderButtons(header, project, { worktree = false } = {}) {
     header.appendChild(scheduleBtn);
   }
 
-  const button = (className, title, html) => {
-    const btn = document.createElement('button');
-    btn.className = className;
-    btn.title = title;
-    btn.setAttribute('aria-label', title);
-    stampHtml(btn, html);
-    header.appendChild(btn);
-  };
-  if (!worktree) button('project-page-btn', 'Open project page', ICONS.page(14));
-  button('project-new-btn', worktree ? 'New session in worktree' : 'New session', PICONS.plus(13));
-  button('project-more-btn', 'More actions', PICONS.dots(14));
+  if (!worktree) addHeaderButton(header, 'project-page-btn', 'Open project page', ICONS.page(14));
+  addNewAndMore(header, { worktree });
+}
+
+function addHeaderButton(header, className, title, html) {
+  const btn = document.createElement('button');
+  btn.className = className;
+  btn.title = title;
+  btn.setAttribute('aria-label', title);
+  stampHtml(btn, html);
+  header.appendChild(btn);
+}
+
+/** The two that every header has, that of a project on top too (active-top.js). bindHeaderButtons() makes them work. */
+function addNewAndMore(header, { worktree = false } = {}) {
+  addHeaderButton(header, 'project-new-btn', worktree ? 'New session in worktree' : 'New session', PICONS.plus(13));
+  addHeaderButton(header, 'project-more-btn', 'More actions', PICONS.dots(14));
 }
 
 const OLDER_FOLD_KEY = 'olderFoldOpen';    // per window, as the groups are
@@ -670,7 +676,7 @@ function renderProjects(projects, resort, all = projects) {
       // renderProjects, so morphdom would erase it. Renders are frequent (a
       // 300ms-debounced projects watcher, every poll, every filter toggle), so
       // without this a drag started in the sidebar loses its own highlight.
-      if (fromEl.matches('.project-group, .folder-group')) keepTransient(fromEl, toEl);
+      if (fromEl.matches('.project-group, .folder-group, .card-group')) keepTransient(fromEl, toEl);
       return true;
     },
     getNodeKey(node) {
@@ -742,19 +748,19 @@ async function archiveProjectSessions(project) {
 }
 
 /** The buttons and the menu of a header or a folder's line. Bound at each render: a button is reused where another stood. */
-function bindHeaderButtons(header, project) {
+function bindHeaderButtons(header, project, { onTop } = {}) {
   const bind = (selector, run) => {
     const btn = header.querySelector(selector);
     if (btn) btn.onclick = (e) => { e.stopPropagation(); run(btn); };
   };
   bind('.project-page-btn', () => window.FolderPage.toggle(project.projectPath)); // folder-page.js
   bind('.project-new-btn', (btn) => showNewSessionPopover(project, btn));
-  bind('.project-more-btn', (btn) => openHeaderMenu(project, { anchor: btn }));
+  bind('.project-more-btn', (btn) => openHeaderMenu(project, { anchor: btn, onTop }));
   bind('.project-task-btn', (btn) => showTaskPopover(project, btn));
   bind('.project-schedule-btn', (btn) => showFolderScheduleMenu(project.projectPath, btn));
   header.oncontextmenu = (e) => {
     e.preventDefault();
-    openHeaderMenu(project, { x: e.clientX, y: e.clientY });
+    openHeaderMenu(project, { x: e.clientX, y: e.clientY, onTop });
   };
 }
 
@@ -1056,7 +1062,8 @@ function openSessionMenu(session, position) {
 }
 
 /** The menu of a header; position as for a row's. */
-function openHeaderMenu(project, { anchor, x, y }) {
+/** onTop: the sessions under a header of the active ones. "Stop all" there is for them too, also for those in worktrees. */
+function openHeaderMenu(project, { anchor, x, y, onTop }) {
   // Taken now, as for a row: by the time an item is picked the button is off the page.
   const box = anchor ? anchor.getBoundingClientRect() : new DOMRect(x, y, 0, 0);
   // Whether the menu was opened with a key: the list of tasks then takes the keyboard.
@@ -1075,7 +1082,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
     search: () => window.SearchIn.folder(project.projectPath),
     settings: () => openSettingsViewer('project', project.projectPath),
     group: () => FolderGroupsView.choose(project.projectPath),
-    stopAll: window.FolderStop?.item(project.projectPath),
+    stopAll: window.FolderStop?.item(project.projectPath, onTop),
     // Where they are in the list: with the filter Archived.
     unarchiveAll: showArchived && project.sessions.some((s) => s.archived) ? () => unarchiveAll(project.sessions) : null, // of a search, only what it found
     archiveAll: () => archiveProjectSessions(project),

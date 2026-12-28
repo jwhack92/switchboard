@@ -125,19 +125,9 @@ function createTurnFilesView(sessionId, turn, note) {
   list.append(...rows.values());
 
   async function findPlace() {
-    const place = await window.api.sessionReviewPlace(sessionId, turn.files.map((file) => file.path)).catch((err) => ({ error: err.message }));
+    const place = await reviewPlaceOf(sessionId, turn.files.map((file) => file.path));
     if (gone) return;
-    if (!place || place.error) {
-      if (place) { where.textContent = `They cannot be reviewed: ${place.error}`; return; }
-      review.disabled = false;
-      review.addEventListener('click', async () => {
-        const paths = turn.files.map((file) => file.path);
-        const made = await placeToReview(sessionId, paths);
-        if (made) reviewChanges({ ...made, sessionId, paths: made.inside });
-      });
-      if (document.activeElement === all) review.focus();
-      return;
-    }
+    if (place.error) { where.textContent = `They cannot be reviewed: ${place.error}`; return; }
     const inside = new Set(place.inside);
     const outside = turn.files.filter((file) => !inside.has(file.path));
     for (const file of outside) rows.get(file.path).append(sessionFilesEl('span', 'tf-outside', 'Outside the repository'));

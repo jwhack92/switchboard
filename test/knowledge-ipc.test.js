@@ -29,7 +29,7 @@ function setup(t, { stored = [], pick = null } = {}) {
     getSetting: (key) => h.settings.get(key) ?? null,
     setSetting: (key, value) => h.settings.set(key, value),
     entryIds: () => [], deleteRows() {}, writeRows: (rows) => h.rows.push(...rows),
-    searchMemory: (query, titleOnly) => { h.asked.push(['memory', query, titleOnly]); return { ids: h.hits.memory || [], lines: {}, words: ['red'], ...h.memoryMore }; },
+    searchFew: (type, query, titleOnly) => { h.asked.push([type, query, titleOnly]); return { ids: h.hits[type] || [], lines: {}, words: ['red'], ...h.more?.[type] }; },
     findRows: (type, words, options) => { h.asked.push([type, words, options]); return h.hits[type] || []; },
   });
   fs.mkdirSync(h.at('notes'));
@@ -108,10 +108,10 @@ test('search-notes: each note once, only what is listed, the first of every sour
   h.knowledge.memoryRows([{ id: '/m.md', title: 'app m.md', body: 'x' }]);
   h.hits = { memory: ['/m.md', '/hidden.md'], kb: [`${b}\u001f1`, b, a, '/gone.md'] };
   const found = await h.ask('search-notes', 'Red boat', 1);
-  assert.deepEqual(h.asked, [['memory', 'Red boat', true], ...['kb', 'handoff'].map((type) => [type, ['red', 'boat'], { titleOnly: true }])]);
+  assert.deepEqual(h.asked, [['memory', 'Red boat', true], ['plan', 'Red boat', true], ...['kb', 'handoff'].map((type) => [type, ['red', 'boat'], { titleOnly: true }])]);
   assert.deepEqual([found.ids, found.count, found.top.map((n) => n.path), found.reading], [['/m.md', b, a], 3, ['/m.md', b, a], false]);
   for (const odd of ['', '  ', null, 5]) assert.equal((await h.ask('search-notes', odd)).count, 0);
-  assert.equal(h.asked.length, 3);
+  assert.equal(h.asked.length, 4);
 });
 
 test('search-notes: where an agent file matches is handed on, and other words than the typed ones only when nothing has those', async (t) => {
@@ -121,7 +121,7 @@ test('search-notes: where an agent file matches is handed on, and other words th
   await h.knowledge.settled();
   h.knowledge.memoryRows([{ id: '/m.md', title: 'app m.md', body: 'x' }]);
   h.hits = { memory: ['/m.md'] };
-  h.memoryMore = { lines: { '/m.md': { snippet: 'a red boat' } }, words: ['boat'], instead: ['boat'] };
+  h.more = { memory: { lines: { '/m.md': { snippet: 'a red boat' } }, words: ['boat'], instead: ['boat'] } };
   const alone = await h.ask('search-notes', 'the baot');
   assert.deepEqual([alone.ids, alone.lines, alone.words, alone.instead], [['/m.md'], { '/m.md': { snippet: 'a red boat' } }, ['boat'], ['boat']]);
   assert.deepEqual(h.asked.at(-1)[1], ['baot'], 'the words that only join others are not asked for');
@@ -130,6 +130,42 @@ test('search-notes: where an agent file matches is handed on, and other words th
   assert.deepEqual([both.ids, both.lines, both.words, both.instead], [[h.at('notes', 'a.md')], {}, ['baot'], undefined]);
   await h.ask('search-notes', 'x'.repeat(50000));
   assert.equal(h.asked.at(-3)[1].length, 10000);
+});
+
+test('search-notes: a plan is found by its path and with its title, at the place where it matches', async (t) => {
+  const h = setup(t);
+  fs.mkdirSync(h.at('.claude', 'plans'), { recursive: true });
+  const plan = h.at('.claude', 'plans', 'calm-red-boat.md');
+  fs.writeFileSync(plan, '# Build a pier');
+  h.hits = { plan: ['calm-red-boat.md', 'deleted.md'] };
+  h.more = { plan: { lines: { 'calm-red-boat.md': { snippet: 'a pier' } }, words: ['pier'] } };
+  const found = await h.ask('search-notes', 'pier');
+  assert.deepEqual([found.ids, found.lines, found.words], [[plan], { [plan]: { snippet: 'a pier' } }, ['pier']]);
+  assert.deepEqual([h.rows.map((row) => [row.id, row.title]), found.reading], [[['calm-red-boat.md', 'Build a pier']], true], 'written before the search looks, though nothing asked for the plans');
+  assert.deepEqual(found.top, [{ kind: 'plan', path: plan, title: 'Build a pier', where: 'Plans' }]);
+});
+
+test('search-notes: two kinds that were searched for other words are listed for the same ones only', async (t) => {
+  const h = setup(t);
+  h.pick = h.at('notes');
+  await h.ask('add-knowledge-folder');
+  await h.knowledge.settled();
+  const plan = h.at('.claude', 'plans', 'p.md');
+  h.knowledge.memoryRows([{ id: '/m.md', title: 'app m.md', body: 'x' }]);
+  fs.mkdirSync(path.dirname(plan), { recursive: true });
+  fs.writeFileSync(plan, '# P');
+  h.hits = { memory: ['/m.md'], plan: ['p.md'] };
+  const other = (word) => ({ words: [word], instead: [word] });
+  const ids = async (more, hits = {}) => {
+    h.more = more;
+    h.hits = { memory: ['/m.md'], plan: ['p.md'], ...hits };
+    const { ids: found, instead } = await h.ask('search-notes', 'baot');
+    return [found, instead];
+  };
+  assert.deepEqual(await ids({ memory: other('boat'), plan: other('boat') }), [['/m.md', plan], ['boat']]);
+  assert.deepEqual(await ids({ memory: other('boat'), plan: other('coat') }), [['/m.md'], ['boat']]);
+  assert.deepEqual(await ids({ memory: other('boat') }), [[plan], undefined], 'the plan has the words as they were typed');
+  assert.deepEqual(await ids({ plan: other('boat') }, { memory: [] }), [[plan], ['boat']]);
 });
 
 test('notes-graph: the notes and links for the picture, and whether more are being read', async (t) => {

@@ -492,7 +492,7 @@
       const wasAt = top; // another page can scroll this one while it goes
       cameFrom(sessionOnScreen());
       // From a note or the settings: as it was when it came over the terminals.
-      if (terminalArea.style.display !== 'none') beside = ['plans', 'memory'].includes(activeTab) ? activeTab : null;
+      if (terminalArea.style.display !== 'none') beside = activeTab === 'memory' ? activeTab : null;
       hideAllViewers();
       if (activeTab === 'projects') hideProjectChrome();
       placeholder.style.display = 'none';
@@ -554,7 +554,7 @@
 
   window.api.onAskNotes?.(onEvent);
   window.api.onNotesChanged?.(refresh);
-  // Beside the search of the Agent files: what is typed there is the beginning of a question.
+  // Beside the search of the notes: what is typed there is the beginning of a question.
   document.getElementById('ask-notes-btn')?.addEventListener('click', () => open({ question: document.getElementById('search-input')?.value || '' }));
 
   window.AskPage = { open, show, hide, toggle, refresh, isOpen, isBesideList: () => isOpen() && beside === activeTab };

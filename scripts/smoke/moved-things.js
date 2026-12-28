@@ -132,8 +132,9 @@ const PLACES = {
     await page.waitFor('the file', `fpViewerPanel.getContent().includes('Gate')`);
     has('over a file', await menu('#file-panel .viewer-more-btn'), file);
     await page.click('.fp-files-btn', 'Files');
-    await tab('plans');
-    await page.click('#plans-content .session-item', 'a plan');
+    await tab('memory');
+    await page.click('#note-kinds [data-kind="plan"]', 'the plans alone');
+    await page.click('#memory-content .plan-item', 'a plan');
     has('over a plan', await menu('#plan-viewer .viewer-more-btn'), [...file, 'Copy the text']);
   },
   async 'diff-layout'({ page, run, has }) {
@@ -181,14 +182,24 @@ const PLACES = {
     await git('worktrees');
     has('the menu over them', await menu('[aria-label="More for the worktrees"]'), ['Clean up…', 'Refresh', 'Fetch']);
   },
-  async 'projects-tab'({ page, rightClick, tab, has }) {
+  async 'projects-tab'({ page, rightClick, menu, tab, has }) {
     await tab('sessions');
     has('the menu of a folder', await rightClick('.project-header'), ['Open project page']);
-    // Here one was made by hand.
-    has('the tab', [await page.eval(shown('.sidebar-tab[data-tab="projects"]'))], [true]);
+    await page.click('.sidebar-tab[data-tab="projects"]', 'the tab Projects');
+    has('the menu over all projects', await menu('.overview-menu'), ['Add folder…', 'New project…']);
+    await page.click('.sidebar-tab[data-tab="sessions"]', 'the tab Sessions');
+  },
+  async 'plans'({ page, tab, has }) {
+    await tab('memory');
+    await page.click('#note-kinds [data-kind="plan"]', 'the plans alone');
+    has('the plans', await page.eval(`[...document.querySelectorAll('#memory-content .session-summary')].map((el) => el.textContent)`), ['Plan of the gate']);
+  },
+  async 'agent-files'({ page, tab, has }) {
+    await tab('memory');
+    has('the kinds', await page.eval(`[...document.querySelectorAll('#note-kinds button')].map((el) => el.textContent)`), ['Memory', 'Handoffs', 'Knowledge']);
   },
   async 'project-page'({ page, project, menu, has }) {
-    await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click(); selectProject(${js(project())}, { tab: 'overview' }); 0`);
+    await page.eval(`clickTab('projects'); selectProject(${js(project())}, { tab: 'overview' }); 0`);
     has('its menu', await menu('#ws-more'), ['New track…', 'Tasks…', 'More > Attach folder…', 'More > New scheduled task…']);
     if (!await page.eval(`[...document.getElementById('ws-more').parentElement.querySelectorAll('button')].some((el) => el.textContent.trim() === 'New session')`)) throw new Error('New session is not beside it');
   },
@@ -289,13 +300,13 @@ async function runChecks(run, out, results) {
       for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'right', clickCount: 1 });
       return read(on);
     },
-    tab: (name) => page.eval(`activeTab === ${js(name)} || document.querySelector('.sidebar-tab[data-tab="${name}"]').click(); 0`),
+    tab: (name) => page.eval(`clickTab(${js(name)}); 0`),
     async settings(scope) {
       await page.eval(`openSettingsViewer(${js(scope)}${scope === 'project' ? `, ${js(run.harbor)}` : ''})`);
       await page.waitFor('the settings', `(${shown('#settings-viewer .settings-form')}) && window._settingsOf?.scope === ${js(scope)}`);
     },
     async git(view) {
-      await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click(); setProjectGitView(cachedProjectTree.projects.find((one) => one.id === ${js(project)}), ${js(view)}); selectProject(${js(project)}, { tab: 'git' }); 0`);
+      await page.eval(`clickTab('projects'); setProjectGitView(cachedProjectTree.projects.find((one) => one.id === ${js(project)}), ${js(view)}); selectProject(${js(project)}, { tab: 'git' }); 0`);
       const more = { changes: 'More for the changes', history: 'More for the history', worktrees: 'More for the worktrees' }[view];
       await page.waitFor(`the ${view}`, shown(`[aria-label="${more}"]`), 15000);
     },

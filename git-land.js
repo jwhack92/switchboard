@@ -77,7 +77,8 @@ function parseNumstat(output) {
 /** git: git.js. worktrees: git-worktrees.js of the same repositories. */
 function createGitLand({ git = require('./git'), worktrees, log }) {
   const { read, text, entriesOf } = worktrees;
-  const own = (args, cwd, more) => git.runBounded(['-c', 'core.fsmonitor=', '-c', 'i18n.commitEncoding=UTF-8', ...args], cwd, more);
+  /** For what writes. cwd: the top of a checkout, or a bare repository. */
+  const own = (args, cwd, more) => git.runBounded(['-c', 'core.fsmonitor=', '-c', 'i18n.commitEncoding=UTF-8', ...args], cwd, { ...more, top: cwd });
 
   // --- What is there ---
   // Where a repository is comes from git.placeOf(), which asks git again only when that can have changed.
@@ -374,6 +375,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const now = entries.find((one) => one.path === dir);
     if (now?.branch !== branch) return [`“${branch}” is not checked out in its folder any more.`];
     if (now.head !== at) return [`“${branch}” has other commits now than a moment ago.`];
+    if (whyNotThere(now).length) return whyNotThere(now);
     const twice = whyTwice(entries, branch);
     if (twice.length) return twice;
     if (now.sessions?.working || now.sessions?.tasks.length) return ['A session or a task has begun to work in its folder.'];
@@ -635,7 +637,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /** In the folder where the target is checked out, one after the other: { done, failed, hookFailed, is, isOurs }.
    *  isOurs: there is no commit of somebody else among those from the target to `is`.
    *  failed.isUnsure: git ran, and then nobody could read whether it is merged. */
-  async function mergeInFolder({ target, found, settings, listed }, { off, changes, mustNameNoOther }, options, run) {
+  async function mergeInFolder({ target, found, settings, listed }, { off, changes, mustNameNoOther }, { isOwn, ...options }, run) {
     const dir = target.entry.path;
     const done = [];
     const env = configEnv(settings.entries);
@@ -666,6 +668,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const how = forward ? ['--ff-only', '--no-overwrite-ignore'] : ['--no-ff', '--cleanup=whitespace', '-m', message];
       // --quiet: git says at the end that it is done, and when the app is gone and nobody reads that,
       // it dies there: the commit is made, and MERGE_HEAD stays. Conflicts are named all the same.
+      await isOwn();
       hasRun = true;
       const ran = await runOwn([...off, 'merge', '--quiet', '--commit', '--no-squash', '--no-autostash', '--no-edit', '--no-log', '--no-stat', ...how, head], dir, { env, ...options }, run);
       // Not what git said counts, but what is there: a hook that runs after the merge can fail too.
@@ -702,7 +705,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   }
 
   /** Where it is checked out nowhere: all of them, or none. */
-  async function mergeWithoutFolder(folder, { target, found, settings, cwd }, options, run) {
+  async function mergeWithoutFolder(folder, { target, found, settings, cwd }, { isOwn, ...options }, run) {
     const env = { ...git.GIT_ENV, ...configEnv(settings.entries), GIT_ATTR_SOURCE: target.head };
     const sign = line((await read(['config', '--type=bool', '--get', 'commit.gpgSign'], cwd, { allowExitCodes: [1] })).stdout) === 'true';
     let at = target.head;
@@ -718,6 +721,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const { inFolder, held } = await whoHas(folder, target.branch);
     if (inFolder) throw stale(`“${target.branch}” was checked out in a folder meanwhile. Look at it again.`);
     if (held) throw stale(`“${target.branch}”: ${heldText(held)} Nothing was merged.`);
+    await isOwn();
     await own(['update-ref', '--no-deref', '-m', `merge ${found.map(({ branch }) => branch).join(', ')}: made by Switchboard`, refOf(target.branch), at, target.head], cwd)
       .catch((err) => { throw /cannot lock ref/.test(err.message) ? stale(`“${target.branch}” has another commit now, or another Git command is changing it. Nothing was merged. Look at it again.`) : err; });
     return { done: found.map(({ branch }) => branch), is: at, isOurs: true };
@@ -744,14 +748,16 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
    * Answers { done, was, is, undo, failed, hookFailed }. undo: a number for undo(), or null.
    * { into, bring: true, asItIs: true } brings the main branch in without a look before: one of
    * several (branch-behind.js in public). An error has `conflicts` then, and nothing to do is { done: [], already }.
+   * own: rejects when Git does not answer for the checkout of this folder any more. Asked right before each git that writes.
    */
-  function merge(folder, request, { by = null, ...options } = {}) {
+  function merge(folder, request, { by = null, own: isOwn = async () => {}, ...options } = {}) {
     const run = { by, folder, into: request?.into, stopped: false, end: () => {} };
     runs.add(run);
-    return inTurn(() => mergeNow(folder, request, options, run)).finally(() => runs.delete(run));
+    return inTurn(() => mergeNow(folder, request, { isOwn, ...options }, run)).finally(() => runs.delete(run));
   }
 
-  async function mergeNow(folder, request, { timeoutMs, waitMs }, run) {
+  async function mergeNow(folder, request, { isOwn, timeoutMs, waitMs }, run) {
+    await isOwn(); // others can have been before it
     const all = await gather(folder, checkRequest(request));
     const { target, held, sources } = all;
     const asItIs = !!request.bring && !!request.asItIs;
@@ -792,8 +798,8 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       if (now?.branch !== target.branch || now.head !== target.head) throw stale(`“${target.branch}” has moved during the look. Look at it again.`);
       if (now.sessions?.working || now.sessions?.tasks.length) throw new Error('A session or a task has begun to work in its folder. Nothing was merged.');
       committing.add(root);
-      try { result = await mergeInFolder({ ...ready, listed }, ready.folderReady, { timeoutMs }, run); } finally { committing.delete(root); }
-    } else result = await mergeWithoutFolder(folder, ready, { timeoutMs }, run);
+      try { result = await mergeInFolder({ ...ready, listed }, ready.folderReady, { isOwn, timeoutMs }, run); } finally { committing.delete(root); }
+    } else result = await mergeWithoutFolder(folder, ready, { isOwn, timeoutMs }, run);
     const { is = target.head, isOurs, free = '', ...told } = result;
     log.info(`[merge] ${result.done.length} of ${sources.length} merged`);
     // Not when a hook or a session has made a commit in between: it would go too.
@@ -854,7 +860,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return open.filter((_, i) => isOpen[i]).map(([id, { into, branches, at }]) => ({ id, into, branches, at })).reverse();
   }
 
-  const undo = (folder, id) => inTurn(async () => {
+  /** own: as for merge(). */
+  const undo = (folder, id, { own: isOwn = async () => {} } = {}) => inTurn(async () => {
+    await isOwn();
     const one = made.get(id);
     if (!one || one.repository !== await repositoryOf(folder)) throw new Error('This merge cannot be undone here any more. Nothing was changed.');
     const { into, was, is, common } = one;
@@ -887,6 +895,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       if (!moved.length) moved.push(...await whyBlocked(entry.path, changes));
       if (moved.length) throw new Error(`${moved.join('\n')} Nothing was undone.`);
       if (await remotesNow(folder) !== remotes) throw new Error(PUSHED);
+      await isOwn();
       await own([...off, 'reset', '--keep', '--quiet', was], entry.path, { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) });
       await putOnTop(entry.path, one, off);
     } else {
@@ -897,6 +906,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       if (now.inFolder) throw new Error(`“${into}” was checked out in a folder meanwhile. Nothing was undone. Try again.`);
       if (now.held) throw new Error(`“${into}”: ${heldText(now.held)} Nothing was undone.`);
       if (await remotesNow(folder) !== remotes) throw new Error(PUSHED);
+      await isOwn();
       await own(['update-ref', '--no-deref', '-m', 'undo a merge: made by Switchboard', refOf(into), was, is], entries[0].path);
     }
     made.delete(id);
