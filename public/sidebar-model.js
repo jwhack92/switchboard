@@ -177,9 +177,9 @@
   const rowlessAlarms = (alarmIds, rowIds) => alarmIds.filter((id) => !rowIds.has(id));
 
   /** The row height at which all rows fit, within what is still easy to read and hit. foldsPx: the line of the Older fold. */
-  function fitRowHeight({ availablePx, rows, headers, foldsPx = 0, countLinePx = 22, headerPx = 25, maxPx = 32, minPx = 26 }) {
+  function fitRowHeight({ availablePx, rows, headers, foldsPx = 0, headerPx = 25, maxPx = 32, minPx = 26 }) {
     if (!rows) return maxPx;
-    const fit = Math.floor((availablePx - countLinePx - headers * headerPx - foldsPx) / rows);
+    const fit = Math.floor((availablePx - headers * headerPx - foldsPx) / rows);
     return Math.min(maxPx, Math.max(minPx, fit));
   }
 

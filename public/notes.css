@@ -5,8 +5,6 @@
 /* The kinds, as wide as the search over them. Too narrow for all, they take a second line. */
 #note-kinds { flex-wrap: wrap; width: auto; height: auto; min-height: 24px; margin: 0 12px 4px; }
 #note-kinds[hidden] { display: none; }
-#note-kinds button { padding: 0 6px; border: 0; background: none; font-family: inherit; cursor: pointer; }
-#note-kinds button:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
 .note-list-title {
   margin: 14px 20px 2px;
   font-size: 11px;

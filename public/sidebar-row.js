@@ -1,4 +1,4 @@
-// What a session row shows of its state (symbol and pill), and the count line
+// What a session row shows of its state (symbol and pill), and how many call for the user
 // above the list. The Projects tab's rows take the pill from here too. The state
 // itself is session-state.js's answer, asked through signals-client.js, so no
 // row decides anything here.
@@ -83,24 +83,37 @@ function paintSessionRow(sessionId) {
   window.GridCards?.paint(sessionId);
 }
 
-/** Counts every session main knows of, not the rows: filters and folds hide rows. */
-function buildCountLine() {
-  const { parts, text, all } = SessionState.countLine(countedStates().map(({ id, st }) => (window.ActiveTop?.isYours(id, st) ? { ...st, state: 'yours' } : st)));
-  const line = document.createElement('div');
-  line.id = 'sidebar-countline';
-  line.title = [all, totalsText()].filter(Boolean).join('\n');
-  if (!parts.length) line.append(document.createTextNode(text));
-  parts.forEach((part, i) => {
-    if (i > 0) line.append(document.createTextNode(' · '));
-    // An alarm is a button that goes to the next session in it (sidebar-layout.js).
-    const alarm = SessionState.isAlarm(part.key) || part.key === 'yours';
-    const el = document.createElement(alarm ? 'button' : 'span');
-    el.dataset.part = part.key;
-    el.textContent = part.text;
-    if (alarm) el.title = 'Show the next one in the list' + (part.key === 'attention' && AppKeys.label('next-waiting') ? `. ${AppKeys.label('next-waiting')} opens it` : '');
-    line.append(el);
+/**
+ * Beside the gear stands how many call for the user: the rest is said by the cards and the rows, and all
+ * of it in the title of the Sessions tab. Counts every session main knows of, not the rows: filters and folds hide rows.
+ */
+function paintCountLine() {
+  const line = document.getElementById('sidebar-countline');
+  if (!line) return;
+  const { parts, all } = SessionState.countLine(countedStates().map(({ id, st }) => (window.ActiveTop?.isYours(id, st) ? { ...st, state: 'yours' } : st)));
+  const totals = ['Sessions', all, totalsText()].join('\n');
+  const tab = document.querySelector('.sidebar-tab[data-tab="sessions"]');
+  if (tab && tab.title !== totals) tab.title = totals;
+  // Each is a button that goes to the next session in it (sidebar-layout.js).
+  const buttons = parts.filter(({ key }) => SessionState.isAlarm(key) || key === 'yours').map(({ key, text }) => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.dataset.part = key;
+    el.title = `${text}. Show the next one in the list` + (key === 'attention' && AppKeys.label('next-waiting') ? `. ${AppKeys.label('next-waiting')} opens it` : '');
+    // Where there is no room for the words the number stands alone (active-top.css).
+    const [, n, words] = /^(\d+)(.*)$/.exec(text);
+    const rest = document.createElement('span');
+    rest.className = 'count-words';
+    rest.textContent = words;
+    el.append(n, rest);
+    return el;
   });
   const shared = window.SharedFiles?.buildCount();
-  if (shared) line.append(' · ', shared);
-  return line;
+  if (shared) buttons.push(shared);
+  const say = (some) => some.map((el) => el.textContent).join(' · ');
+  // Left alone when nothing changed, so that none is replaced under a click.
+  if (say([...line.children]) === say(buttons)) return;
+  const held = line.contains(document.activeElement) ? document.activeElement.dataset.part : null;
+  line.replaceChildren(...buttons);
+  if (held) line.querySelector(`button[data-part="${held}"]`)?.focus();
 }

@@ -28,7 +28,7 @@ const SCREEN = `(() => {
   // Two controls at one place: the click goes to the one on top, and the other one looks as if it could be pressed.
   const under = [], outside = [];
   for (const el of (layer || document).querySelectorAll(CONTROLS)) {
-    if (!isSeen(el) || el.closest('[inert], .xterm, .cm-editor, #sidebar-countline') /* that line ends in dots where the chip begins */ || getComputedStyle(el).pointerEvents === 'none') continue;
+    if (!isSeen(el) || el.closest('[inert], .xterm, .cm-editor, #sidebar-countline') /* what has no room there is in a line that is not seen */ || getComputedStyle(el).pointerEvents === 'none') continue;
     const box = el.getBoundingClientRect();
     if (box.width < 4 || box.height < 4) continue;
     const x = box.left + box.width / 2, y = box.top + box.height / 2;

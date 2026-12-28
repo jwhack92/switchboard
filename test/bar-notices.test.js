@@ -15,7 +15,7 @@ const css = read('bar-notices.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\r
 
 /** Every rule of the sheet: the width it starts to hold at, its selectors and what it sets. */
 const rules = [];
-for (const [, width, within, selector, body] of css.matchAll(/@media \(max-width: (\d+)px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}|([^{}@]+)\{([^{}]*)\}/g)) {
+for (const [, width, within, selector, body] of css.matchAll(/@(?:media|container bar) \(max-width: (\d+)px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}|([^{}@]+)\{([^{}]*)\}/g)) {
   const add = (below, sel, set) => rules.push({ below, selector: sel.replace(/\s+/g, ' ').trim(), body: set });
   if (width) for (const [, sel, set] of within.matchAll(/([^{}]+)\{([^{}]*)\}/g)) add(Number(width), sel, set);
   else add(Infinity, selector, body);

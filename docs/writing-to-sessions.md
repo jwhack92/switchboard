@@ -44,7 +44,7 @@ The first goes when the running turn has ended and the prompt is empty, the next
 - One that asks something gets it after your answer.
 - One with text at its prompt gets it after that text is gone.
 
-Until then **✉ 2 waiting** over the list of sessions counts them. A click shows what became of each copy, and **Cancel** takes back one that still waits. What still waits when you quit is not sent later.
+Until then **✉ 2 waiting** in the status bar counts them. A click shows what became of each copy, and **Cancel** takes back one that still waits. What still waits when you quit is not sent later.
 
 A text that starts with `/`, `!`, `#` or `&`, or is only `exit` or `quit`, is not sent. Nor is one with more than 2,000 characters, one without a word, or one that ends in a backslash.
 

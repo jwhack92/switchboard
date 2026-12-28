@@ -75,13 +75,13 @@ test('rowlessAlarms: only alarm ids with no row, in order', () => {
 });
 
 test('fitRowHeight: 12 rows in 7 groups fit at 32; 15 rows shrink to 30; 18 rows stop at the 26 floor; no rows is 32', () => {
-  const fit = (rows) => M.fitRowHeight({ availablePx: 658, rows, headers: 7 });   // 658 - 22 - 7 * 25 = 461
+  const fit = (rows) => M.fitRowHeight({ availablePx: 636, rows, headers: 7 });   // 636 - 7 * 25 = 461
   assert.deepEqual([12, 15, 18, 0].map(fit), [32, 30, 26, 32]);
 });
 
 test('fitRowHeight: the line of the Older fold takes room from the rows', () => {
-  assert.equal(M.fitRowHeight({ availablePx: 658, rows: 14, headers: 7 }), 32);
-  assert.equal(M.fitRowHeight({ availablePx: 658, rows: 14, headers: 7, foldsPx: 25 }), 31);   // 436 / 14 = 31.1
+  assert.equal(M.fitRowHeight({ availablePx: 636, rows: 14, headers: 7 }), 32);
+  assert.equal(M.fitRowHeight({ availablePx: 636, rows: 14, headers: 7, foldsPx: 25 }), 31);   // 436 / 14 = 31.1
 });
 
 test('isAboveFold: live, flagged and pinned rows are above; an idle old row is not', () => {
@@ -206,7 +206,8 @@ function fakeElement(tag) {
 }
 
 function bootRow(states, counted = Object.values(states)) {
-  const rows = {};
+  const line = Object.assign(fakeElement('div'), { contains: () => false }), tab = fakeElement('button');
+  const rows = { 'sidebar-countline': line };
   const ctx = load(read('public/sidebar-row.js'), {
     file: 'public/sidebar-row.js',
     globals: {
@@ -217,6 +218,7 @@ function bootRow(states, counted = Object.values(states)) {
         createElement: fakeElement,
         createTextNode: (text) => ({ className: '', textContent: text }),
         getElementById: (id) => rows[id] || null,
+        querySelector: () => tab,
       },
     },
   });
@@ -228,7 +230,7 @@ function bootRow(states, counted = Object.values(states)) {
     const [symbol, pill] = item.children;
     return { item, symbol, pill, pillText: () => (pill.hidden ? null : pill.children[1].textContent) };
   };
-  return { ctx, row };
+  return { ctx, row, tab, count: () => { ctx.paintCountLine(); return line; } };
 }
 
 const st = (signals, more = {}) => S.sessionStateOf({ signals: { live: true, ...signals }, alive: true, responseReady: false, nowMs: 100 * 60000, ...more });
@@ -283,16 +285,20 @@ test('a row on the page is repainted in place, and one that is not there is left
   page.ctx.paintSessionRow('elsewhere');
 });
 
-test('the count line counts what main knows, one part per state, and says so when nothing runs', () => {
-  const page = bootRow({}, [st({ needsYou: true }), st({ needsYou: true }), st({ busy: true, busySinceMs: 99 * 60000 })]);
-  const line = page.ctx.buildCountLine();
-  assert.equal(line.id, 'sidebar-countline');
-  assert.deepEqual(line.children.map((kid) => [kid.dataset?.part ?? null, kid.textContent]),
-    [['attention', '2 need you'], [null, ' · '], ['running', '1 working']]);
-  assert.equal(line.title, '2 need you · 1 working\n3 running · 9 sessions');
-  assert.deepEqual(line.children.map((kid) => kid.tag), ['button', undefined, 'span'], 'an alarm can be clicked');
-  assert.equal(line.children[0].title, 'Show the next one in the list. Ctrl+Shift+J opens it');
-  assert.equal(bootRow({}).ctx.buildCountLine().children[0].textContent, 'Nothing running');
+test('beside the gear stands how many call for the user, each a button; the rest is in the title of the Sessions tab', () => {
+  const calls = [st({ needsYou: true }), st({ needsYou: true }), st({ busy: true, busySinceMs: 99 * 60000 }), { state: 'yours' }];
+  const page = bootRow({}, calls);
+  const line = page.count();
+  const parts = () => line.children.map((el) => [el.dataset.part, el.textContent, el.children.at(-1).className]);
+  assert.deepEqual(parts(), [['attention', '2 need you', 'count-words'], ['yours', '1 waiting for you', 'count-words']], 'none for what works');
+  assert.equal(page.tab.title, 'Sessions\n2 need you · 1 working · 1 waiting for you\n3 running · 9 sessions');
+  assert.equal(line.children[0].title, '2 need you. Show the next one in the list. Ctrl+Shift+J opens it');
+  const [first] = line.children;
+  page.count();
+  assert.equal(line.children[0], first, 'an unchanged one is not replaced under a click');
+  calls.splice(0);
+  page.count();
+  assert.deepEqual([parts(), page.tab.title], [[], 'Sessions\nNothing running\n3 running · 9 sessions'], 'nothing waits: nothing stands there');
 });
 
 test('an alarm pill says its word on hover, where a narrow row shows only its symbol', () => {

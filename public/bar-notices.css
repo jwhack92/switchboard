@@ -66,7 +66,7 @@
 #bar-can-wait::before { content: ''; height: 24px; }
 #bar-can-wait > * { flex-shrink: 0; margin-right: var(--between); }
 #bar-can-wait > .no-room { visibility: hidden; }
-@media (max-width: 900px) { #bar-can-wait { --between: 7px; } }
+@container bar (max-width: 900px) { #bar-can-wait { --between: 7px; } }
 
 /* Who gives way first: the name in a hint (session-memory.css), then these buttons, then what the app says that it
    does, or Undo and Restart are cut for it, then the text of a line (9999, style.css) or of a notice (999). Without
@@ -76,7 +76,7 @@
 #status-bar > :is(#status-bar-activity, #status-bar-updater) { flex-shrink: 1e12; }
 #status-bar:not(:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))) > :is(#status-bar-activity, #status-bar-updater) { flex-shrink: 1e20; }
 /* There the bar has two lines (narrow.css), and a third one would take a row from the terminal. */
-@media (max-width: 640px) {
+@container bar (max-width: 640px) {
   #bar-can-wait { margin-block: -3px; }    /* no higher than its buttons */
   #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])) > #bar-can-wait { display: none; }
 }

@@ -58,7 +58,7 @@
     return mark;
   }
 
-  /** The part of the count line, a button that goes to the next of these rows (sidebar-layout.js), or null. */
+  /** Its part of the count beside the gear, a button that goes to the next of these rows (sidebar-layout.js), or null. */
   function buildCount() {
     const text = countWords(overlapsNow());
     if (!text) return null;

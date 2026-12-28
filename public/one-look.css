@@ -47,8 +47,8 @@
 
 /* ---- Where the pointer can press: at least 24 by 24 ----
    Around what looks smaller, so that nothing moves. */
-@media (min-width: 641px) { #status-bar { height: 25px; min-height: 25px; } }
-@media (max-width: 640px) { #status-bar { row-gap: 6px; padding-block: 3px; } }    /* it has two lines there (narrow.css) */
+@container bar (min-width: 640.02px) { #status-bar { height: 25px; min-height: 25px; } }
+@container bar (max-width: 640px) { #status-bar { row-gap: 6px; padding-block: 3px; } }    /* it has two lines there (narrow.css) */
 #search-titles-toggle, #search-clear { min-width: 24px; justify-content: center; }
 #search-clear { right: 28px; }
 #search-bar.has-query #search-input { padding-right: 54px; }
@@ -81,8 +81,8 @@ input:placeholder-shown { text-overflow: ellipsis; }
 .first-start p, .plans-empty, .projects-empty-text { text-wrap: balance; }
 
 /* The names are longer than their icons: in a narrow window the space around them gives way first. */
+@container bar (max-width: 900px) { #status-bar { gap: 7px; padding-inline: 8px; } }
 @media (max-width: 900px) {
-  #status-bar { gap: 7px; padding-inline: 8px; }
   .ws-header .ws-btn:not(.ws-btn--icon) { padding-inline: 8px; }
   .ws-header :has(> .ws-btn) { gap: 5px; }
 }

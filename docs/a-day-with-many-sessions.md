@@ -72,7 +72,7 @@ Before a commit, click the **Changes** icon over the list: it has every folder w
 
 ### Two sessions in the same file
 
-When two running sessions changed the same file in the last hour, its name stands in the row of each, and the line above the list counts them: **4 share files**. A click there goes to the next one. **Details** says who the others are, and a click on a name there goes to that session. A file that a shell command changed is not seen.
+When two running sessions changed the same file in the last hour, its name stands in the row of each, and **4 share files** beside the gear counts them. A click there goes to the next one. **Details** says who the others are, and a click on a name there goes to that session. A file that a shell command changed is not seen.
 
 ## Let work start by itself
 
