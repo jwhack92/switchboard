@@ -292,7 +292,7 @@ test('beside the gear stands how many call for the user, each a button; the rest
   const parts = () => line.children.map((el) => [el.dataset.part, el.textContent, el.children.at(-1).className]);
   assert.deepEqual(parts(), [['attention', '2 need you', 'count-words'], ['yours', '1 waiting for you', 'count-words']], 'none for what works');
   assert.equal(page.tab.title, 'Sessions\n2 need you · 1 working · 1 waiting for you\n3 running · 9 sessions');
-  assert.equal(line.children[0].title, '2 need you. Show the next one in the list. Ctrl+Shift+J opens it');
+  assert.equal(line.children[0].title, '2 need you. Open the next one (Ctrl+Shift+J)');
   const [first] = line.children;
   page.count();
   assert.equal(line.children[0], first, 'an unchanged one is not replaced under a click');
