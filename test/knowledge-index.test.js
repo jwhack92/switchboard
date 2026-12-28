@@ -481,7 +481,9 @@ for (const [how, overrides] of [['is known not to answer', { answers: async () =
     for (let i = 0; i < 50; i++) await new Promise(setImmediate); // the writer is at one of the other six
     h.write('claude/handoffs/old.md', '# Old one', new Date(1e12));
     index.refresh();
-    await turns(() => { t.mock.timers.tick(100); return h.rows.has(h.at('claude/handoffs/old.md')); });
+    // From when it is asked, and under a minute in all: after that minute it is tried once more, however few passes there were.
+    let ticks = 0;
+    await turns(() => { if (asked && ticks++ < 500) t.mock.timers.tick(100); return h.rows.has(h.at('claude/handoffs/old.md')); });
     // The second pass is one more try, when the first one was over before it.
     assert.ok(overrides.answers ? asked === 0 : asked === 1 || asked === 2, `a look at it for each pass, not for each of its notes: ${asked}`);
     assert.equal(index.isReading(), true);
