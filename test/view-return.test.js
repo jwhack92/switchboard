@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const { ROOT } = require('../test-support/source-cut');
+const { ROOT, cut } = require('../test-support/source-cut');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
@@ -37,7 +37,7 @@ function boot(shown, { active = null, open = active ? [active] : [], grid = fals
   const focus = [];
   const page = { activeElement: { inSettings: true }, getElementById: (id) => (elements[id] ||= element('')) };
   const ctx = vm.createContext({
-    window, activeTaskView: task, document: page,
+    window, activeTaskView: task, activeTab: 'sessions', document: page,
     restoreFocusAfterAppDialog: (previous) => focus.push(previous),
     sessionStorage: { getItem: (key) => storage[key] ?? null },
     ...require('../test-support/no-notify-settings'), escapeHtml: String, nameFields() {}, shortProjectPath: String, clampNum: (n) => n, TERMINAL_THEMES: {}, PERMISSION_MODES: [], DANGEROUS_SKIP: 'skip',
@@ -101,7 +101,7 @@ test('a page with projects takes the keyboard again when Settings over it close,
   for (const [name, id] of [['ProjectsOverview', 'overview-viewer'], ['FolderPage', 'folder-viewer']]) {
     const p = boot({ [id]: 'flex' }, { active: 'a' });
     let shown = 0;
-    p.window[name] = { isOpen: () => p.views()[id] === 'flex', show: () => { shown += 1; }, hide() {} };
+    p.window[name] = { isOpen: () => p.views()[id] === 'flex', showAgain: () => { shown += 1; }, hide() {} };
     p.window.keyboardSomewhere = () => { p.focus.push('tab'); };
     await p.openSettings();
     await p.close();
@@ -110,6 +110,23 @@ test('a page with projects takes the keyboard again when Settings over it close,
     p.page.activeElement = { name: 'search' };
     await p.close();
     assert.deepEqual([shown, p.focus], [1, ['tab']], name);
+  }
+});
+
+test('who went to the notes while Settings covered all projects gets the terminal beside them, and not the projects again', async () => {
+  for (const [page, after] of [[{ active: 'a' }, { 'terminal-area': '' }], [{}, { placeholder: '', 'terminal-area': '' }]]) {
+    const p = boot({ 'overview-viewer': 'flex' }, page);
+    const at = (id) => p.page.getElementById(id);
+    p.window.ProjectsOverview = { isOpen: () => p.views()['overview-viewer'] === 'flex', showAgain: () => assert.fail('it changes the tab'), hide: () => p.set('overview-viewer', 'none') };
+    Object.assign(p.ctx, {
+      ProjectsOverview: p.window.ProjectsOverview, planViewer: at('plan-viewer'), statsViewer: at('stats-viewer'), memoryViewer: at('memory-viewer'), settingsViewer: at('settings-viewer'), jsonlViewer: at('jsonl-viewer'),
+      terminalArea: at('terminal-area'), placeholder: at('placeholder'), gridViewActive: false, openSessions: p.window._openSessions, activeSessionId: page.active || null,
+    });
+    vm.runInContext(cut('public/projects-view.js', 'function showPaneAfterProject() {', '/**\n * Re-render whatever project view'), p.ctx);
+    await p.openSettings();
+    p.ctx.activeTab = 'memory'; // the click leaves the pane as it is (app.js)
+    await p.close();
+    assert.deepEqual([p.views(), p.focus], [after, [null]]);
   }
 });
 

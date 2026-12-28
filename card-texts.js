@@ -67,7 +67,7 @@ function createCardTexts({
   const heard = new WeakSet();
   const states = new Map();  // id → see stateOf(), of the sessions with a card
   let writing = null;        // the id whose text is written now, or whose words are read
-  let other = null;          // { rules, message, done }: a text that is for no card, and comes before the next one
+  let other = null;          // { rules, message, onStart, done }: a text that is for no card, and comes before the next one
   let starts = [];
   try { starts = [...(loadStarts() || [])].filter(Number.isFinite); } catch (err) { log.error('[card-texts] the runs of the last hour were not read:', err.message); }
   let failures = 0;
@@ -183,22 +183,23 @@ function createCardTexts({
   /**
    * A text that is not about one session (folder-texts.js), under the same switch, model, limits and pause.
    * → { text } or { error }. 'held': none may be written now, or another one waits already.
+   * onStart(): called when it goes to Claude, which can be long after it was asked for.
    */
-  function askOther({ rules, message }) {
+  function askOther({ rules, message, onStart = () => {} }) {
     if (isClosed || other || !chosen().isOn || heldUntil()) return Promise.resolve({ error: 'held' });
     return new Promise((done) => {
-      other = { rules, message, done };
+      other = { rules, message, onStart, done };
       plan();
     });
   }
 
   async function writeOther() {
-    const { rules, message, done } = other;
+    const { rules, message, onStart, done } = other;
     other = null;
     if (isClosed || !chosen().isOn || heldUntil()) { done({ error: 'held' }); plan(); return; } // since it was asked for
     writing = '(another text)';
     let answer = null;
-    try { answer = await run(rules, message) || { error: 'stopped' }; } catch (err) { answer = { error: err.message }; } finally { writing = null; }
+    try { onStart(); answer = await run(rules, message) || { error: 'stopped' }; } catch (err) { answer = { error: err.message }; } finally { writing = null; }
     if (!answer.error) failures = 0;
     else if (answer.error !== 'stopped') unreached(answer);
     done(answer);

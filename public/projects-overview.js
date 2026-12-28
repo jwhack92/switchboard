@@ -4,6 +4,7 @@
 //
 //   ProjectsOverview.open()      by the user, with the keyboard on it
 //   ProjectsOverview.show()      as it was left: Back (view-history.js)
+//   ProjectsOverview.showAgain() the same when the settings over it close: what the user asked for meanwhile still comes
 //   ProjectsOverview.hide(), isOpen()
 //   ProjectsOverview.refresh()   the lists were read or drawn again, or some time has passed
 //   ProjectsOverview.paintTabs()     lights the tab of what is on screen
@@ -17,7 +18,8 @@
 //
 // The line of a row is the text of its page (folder-texts.js), else what a model wrote for the card of the session used
 // last, else the last words of that session. Those are read one after another, only for rows that can be seen. A new
-// text costs something, so main begins only few for all windows (FEW_MOST there). The switch and the limit of the cards count too.
+// text costs something, so main begins only few for all windows, one after another (fullTill there). The switch and the
+// limit of the cards count too.
 //
 // The rules are in projects-overview-model.js. Names and texts go in as text and never as HTML.
 //
@@ -43,6 +45,7 @@
   const STAYS_MS = 3000;            // who only passes through has none written
   const RESTS_MS = 8000;            // a pointer that has not moved for so long was left there
   const SCROLLED_MS = 150;
+  const FULL_MOST_MS = 10 * 60_000; // main never says more: then the clock was set back
 
   const texts = new Map();     // key of a row → the text of its folder, or null
   const cards = new Map();     // id of a session → what was written for its card
@@ -95,13 +98,15 @@
     text: isTextOn ? texts.get(row.key) : null, card: row.newest && cardOf(row.newest.sessionId), said: row.newest ? said.get(row.newest.sessionId) : '', title: row.newest ? titleOf(row.newest) : '',
   });
 
+  const liveOf = ({ session, state }, nowMs) => ({
+    id: session.sessionId, state: state.state || 'ended', title: titleOf(session),
+    words: window.ActiveModel.stateWords(state, { sinceMs: sessionSignals.get(session.sessionId)?.busySinceMs || null, usedMs: SidebarModel.usedMs(session), nowMs, ago: (ms, now) => SidebarModel.ageText(ms, now) }) || 'Running',
+  });
+
   /** All that a row shows, so that it is made anew only when something of it is another. */
   function factsOf(row, nowMs) {
     const { shown, more } = Model.shownLive(row.live);
-    const live = shown.map(({ session, state }) => ({
-      id: session.sessionId, state: state.state || 'ended', title: titleOf(session),
-      words: window.ActiveModel.stateWords(state, { sinceMs: sessionSignals.get(session.sessionId)?.busySinceMs || null, usedMs: SidebarModel.usedMs(session), nowMs, ago: (ms, now) => SidebarModel.ageText(ms, now) }) || 'Running',
-    }));
+    const live = shown.map((one) => liveOf(one, nowMs));
     const line = lineNow(row);
     // The name of the session stands over its words already when it runs.
     const from = line?.session && !live.some(({ id }) => id === line.session.sessionId) ? { id: line.session.sessionId, title: titleOf(line.session) } : null;
@@ -138,7 +143,21 @@
     return it;
   }
 
-  const isHeld = () => Date.now() - movedMs < RESTS_MS && (list.matches(':hover') || olderList.matches(':hover'));
+  /** Not so long ago. A clock that was set back does not make it last. */
+  const isWithin = (ms, span) => Math.abs(Date.now() - ms) < span;
+  const isHeld = () => isWithin(movedMs, RESTS_MS) && (list.matches(':hover') || olderList.matches(':hover'));
+
+  /** The facts of a row under the pointer: its height stays, and so all under it, and each session stays on its line, also one that ended. */
+  function heldFacts(row, facts, was, nowMs) {
+    const live = was.live.map((had) => {
+      const one = row.live.find(({ session }) => session.sessionId === had.id);
+      return one ? liveOf(one, nowMs) : { ...had, state: 'ended', words: 'Ended' };
+    });
+    const looks = ({ live: lines, more, line }) => JSON.stringify([lines.map(({ id }) => id), !!more, line]);
+    if (looks(facts) !== looks(was)) isWaiting = true;
+    return { ...facts, live, more: was.more && (facts.more || was.more), line: was.line };
+  }
+
   const shownKeys = (at) => [...at.children].map((one) => one.dataset.key);
 
   /** gone: keys of rows that stay for as long as the pointer is there. */
@@ -146,16 +165,8 @@
     const elements = rows.map((row) => {
       const was = drawn.get(row.key);
       if (gone.has(row.key)) return was.el;
-      const facts = factsOf(row, nowMs);
-      if (held && was) {
-        // Its height stays, and so all under it; and each of its sessions stays on its line.
-        const lines = was.facts.live.map(({ id }) => id);
-        const place = ({ id }) => lines.indexOf(id);
-        if (facts.live.some((one, i) => place(one) !== i) || facts.live.length !== lines.length) isWaiting = true;
-        if (facts.live.length !== lines.length || !facts.more !== !was.facts.more || facts.live.some((one) => place(one) < 0)) { isWaiting = true; return was.el; }
-        facts.live.sort((a, b) => place(a) - place(b));
-        if (JSON.stringify(facts.line) !== JSON.stringify(was.facts.line)) { isWaiting = true; facts.line = was.facts.line; }
-      }
+      let facts = factsOf(row, nowMs);
+      if (held && was) facts = heldFacts(row, facts, was.facts, nowMs);
       const sign = JSON.stringify(facts);
       if (was?.sign === sign) { was.row = row; return was.el; }
       const it = buildRow(row, facts);
@@ -249,18 +260,18 @@
   /** The next row on screen with something to read, or null: { row, mayWrite }. First all last words, then the texts. */
   function nextToRead() {
     const nowMs = Date.now();
-    const mayWrite = isTextOn && nowMs - openedMs >= STAYS_MS && nowMs >= fullTillMs;
+    const mayWrite = isTextOn && !isWithin(openedMs, STAYS_MS) && (nowMs >= fullTillMs || fullTillMs - nowMs > FULL_MOST_MS);
     const inView = [...list.children, ...(isOlderOpen ? olderList.children : [])].filter(isSeen).map((one) => drawn.get(one.dataset.key)?.row).filter((row) => row?.newest);
     const isBehind = (row) => Model.isBehind(row, isTextOn ? texts.get(row.key) : null);
     const wantsWords = (row) => {
       const look = looks.get(row.key);
       const lastMs = SidebarModel.usedMs(row.newest);
-      if (look && (look.usedMs >= lastMs || nowMs - look.atMs < LOOK_MS)) return false;
+      if (look && (look.usedMs >= lastMs || isWithin(look.atMs, LOOK_MS))) return false;
       return isBehind(row) && Model.isBehind(row, cardOf(row.newest.sessionId));
     };
     const words = inView.find(wantsWords);
     if (words) return { row: words, mayWrite: false };
-    const text = mayWrite && inView.find((row) => !olderList.contains(drawn.get(row.key).el) && isBehind(row) && !(nowMs - looks.get(row.key)?.textMs < TEXT_AGAIN_MS));
+    const text = mayWrite && inView.find((row) => !olderList.contains(drawn.get(row.key).el) && isBehind(row) && !isWithin(looks.get(row.key)?.textMs, TEXT_AGAIN_MS));
     return text ? { row: text, mayWrite: 'few' } : null;
   }
 
@@ -294,6 +305,9 @@
   const rowAt = (target) => drawn.get(target.closest?.('.overview-row')?.dataset.key)?.row || null;
   const sessionAt = (target) => sessionMap.get(target.closest?.('.overview-live, .folder-line')?.dataset.sessionId) || null;
 
+  /** A project made by hand that was deleted. Under the pointer its row stays for a moment, and does nothing any more. */
+  const isDeleted = (row) => row.kind === 'made' && !findTreeProject(row.id);
+
   /** Its page. The overview is a place of its own, also when it was on screen for a moment only. */
   function openRow(row) {
     hadKey = row.key;
@@ -325,9 +339,10 @@
   body.addEventListener('click', (e) => {
     const row = rowAt(e.target);
     if (!row) return;
-    if (e.target.closest('.overview-start')) { void start(row); return; }
     const session = e.target.closest('.overview-session') && sessionAt(e.target);
     if (session) { hadKey = row.key; void quiet(openFromRow(session)); return; }
+    if (isDeleted(row)) return;
+    if (e.target.closest('.overview-start')) { void start(row); return; }
     // Who marks a text to copy it does not want to go away.
     if (!String(window.getSelection?.() || '').trim()) openRow(row);
   });
@@ -338,6 +353,7 @@
     const at = { x: e.clientX, y: e.clientY };
     const session = sessionAt(e.target);
     if (session) { openSessionMenu(session, at); return; }
+    if (isDeleted(row)) return;
     if (row.kind === 'made') { showProjectMenu(findTreeProject(row.id), at); return; }
     openHeaderMenu(folderOf(row), at);
   });
@@ -353,7 +369,8 @@
   });
   body.addEventListener('pointermove', () => { movedMs = Date.now(); }, { passive: true });
   body.addEventListener('pointerdown', () => { isPressed = true; });
-  // The click comes right after the release, on the element that was pressed.
+  // The click comes right after the release, on the element that was pressed. What it does can draw at once.
+  body.addEventListener('click', () => { isPressed = false; }, true);
   const release = () => { if (isPressed) setTimeout(() => { isPressed = false; if (isWaiting && isOpen()) draw(); }, 0); };
   for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, release, true);
   body.addEventListener('pointerleave', () => { movedMs = 0; if (isWaiting && isOpen()) draw(); });
@@ -368,8 +385,8 @@
   // --- On screen, and away ---
 
   let stayTimer = 0;
-  function show() {
-    globalThis.takeViewTurn?.(); // a session that opens late stays behind this
+  function show({ isAgain = false } = {}) {
+    if (!isAgain) globalThis.takeViewTurn?.(); // a session that opens late stays behind this
     closeCoveringViews({ focus: false });
     closeNoteGraph({ focus: false });
     if (activeTab !== 'sessions') showTab('sessions', { isUnder: true }); // app.js
@@ -401,6 +418,7 @@
     viewer.style.display = 'none';
     clearTimeout(stayTimer);
     isPressed = false;
+    movedMs = 0; // opened again it is in the order of then
     showWindowTitle();
   }
 
@@ -428,11 +446,17 @@
     if (viewHistory.can(-1)) goInViewHistory(-1); else void closePage();
   });
 
-  window.api.onFolderText?.(({ folder, text } = {}) => {
-    if (!text) return;
+  // Its end also says whether there is room for the next one: the pages go on from here.
+  window.api.onFolderText?.(({ folder, how, text, fullTillMs: tillMs = 0 } = {}) => {
+    if (!folder) return;
     const key = Pages.pageKey(folder);
-    for (const [rowKey, { row }] of drawn) if (Pages.pageKey(row.path) === key) texts.set(rowKey, text);
-    refresh();
+    for (const [rowKey, { row }] of drawn) {
+      if (Pages.pageKey(row.path) !== key) continue;
+      if (text) texts.set(rowKey, text);
+      if (how === 'held' && looks.has(rowKey)) looks.get(rowKey).textMs = undefined; // nothing was sent: its turn comes again
+    }
+    fullTillMs = tillMs;
+    if (how !== 'held') refresh();
   });
   window.api.onCardText?.((text) => { if (text?.sessionId && isOpen()) { cards.set(text.sessionId, text); refresh(); } });
   window.api.onSettingsChanged?.((patch) => { if (isOpen() && patch && 'cardTexts' in patch) void ask(); });
@@ -454,5 +478,5 @@
   const observer = new MutationObserver(paintTabs);
   for (const one of [viewer, document.getElementById('folder-viewer')]) if (one) observer.observe(one, { attributes: true, attributeFilter: ['style'] });
 
-  window.ProjectsOverview = { open, show, hide, isOpen, refresh, paintTabs };
+  window.ProjectsOverview = { open, show, showAgain: () => show({ isAgain: true }), hide, isOpen, refresh, paintTabs };
 })();

@@ -4,6 +4,7 @@
 //   FolderPage.open(path)     on screen, with the keyboard in the field. Of a worktree: the page of its project
 //   FolderPage.toggle(path)   the same way again leads back
 //   FolderPage.show(path)     as it was left: Back (view-history.js)
+//   FolderPage.showAgain()    the same when the settings over it close: what the user asked for meanwhile still comes
 //   FolderPage.hide()         another page comes; what was typed stays (start-box.js)
 //   FolderPage.isOpen(), folderNow()
 //   FolderPage.refresh()      the lists were read or drawn again
@@ -334,10 +335,10 @@
     page = null;
   }
 
-  function show(path) {
+  function show(path, { isAgain = false } = {}) {
     const folder = Model.pageOf(path || page?.folder || '');
     if (!folder) return;
-    globalThis.takeViewTurn?.(); // a session that opens late stays behind this
+    if (!isAgain) globalThis.takeViewTurn?.(); // a session that opens late stays behind this
     closeCoveringViews({ focus: false });
     closeNoteGraph({ focus: false });
     const wasOpen = isOpen();
@@ -446,5 +447,5 @@
     toggle(goes.dataset.project);
   }, true);
 
-  window.FolderPage = { paint, open, toggle, show, hide, isOpen, folderNow, refresh, screenChanged, folderOfPanel, dressCard, ways };
+  window.FolderPage = { paint, open, toggle, show: (path) => show(path), showAgain: () => show('', { isAgain: true }), hide, isOpen, folderNow, refresh, screenChanged, folderOfPanel, dressCard, ways };
 })();
