@@ -2159,39 +2159,11 @@ ipcMain.handle('set-one-row', (_event, on) => {
 ipcMain.handle('session-tokens', (_event, ids) => require('./session-links').tokensOfParts(ids, tokenUsage.ofSessions));
 
 // --- IPC: get-plans ---
+const listPlans = require('./plan-list').createPlanList({ dir: PLANS_DIR, sync: (rows) => syncSearchType('plan', rows), log });
 ipcMain.handle('get-plans', () => {
-  try {
-    if (!fs.existsSync(PLANS_DIR)) return [];
-    const files = fs.readdirSync(PLANS_DIR).filter(f => f.endsWith('.md'));
-    const plans = [];
-    for (const file of files) {
-      const filePath = path.join(PLANS_DIR, file);
-      try {
-        const stat = fs.statSync(filePath);
-        const content = fs.readFileSync(filePath, 'utf8');
-        const firstLine = content.split('\n').find(l => l.trim());
-        const title = firstLine && firstLine.startsWith('# ')
-          ? firstLine.slice(2).trim()
-          : file.replace(/\.md$/, '');
-        plans.push({ filename: file, title, modified: stat.mtime.toISOString() });
-      } catch {}
-    }
-    plans.sort((a, b) => new Date(b.modified) - new Date(a.modified));
-
-    // Index plans for FTS
-    try {
-      syncSearchType('plan', plans.map(p => ({
-        id: p.filename, type: 'plan', folder: null,
-        title: p.title,
-        body: fs.readFileSync(path.join(PLANS_DIR, p.filename), 'utf8'),
-      })));
-    } catch {}
-
-    return plans;
-  } catch (err) {
-    console.error('Error reading plans:', err);
-    return [];
-  }
+  const plans = listPlans();
+  knowledge.plansRead(plans);
+  return plans;
 });
 
 // --- IPC: read-plan ---
@@ -2541,14 +2513,14 @@ const knowledge = registerKnowledgeIpc({
   answers: (file) => folderAccess.answers(file),
   entryIds: dbModule.searchEntryIds,
   findRows: searchByType,
-  searchMemory: (query, titleOnly) => searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, 'memory', query, titleOnly),
+  searchFew: (type, query, titleOnly) => searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, type, query, titleOnly),
   deleteRows: dbModule.deleteSearchEntries,
   writeRows: upsertSearchEntries,
   reads: require('./note-reads').noteReads(dbModule),
 });
 
 // --- IPC: get-memories ---
-// The scan and its search rows → memory-index.js. Read by the Memory tab, once at the start (files
+// The scan and its search rows → memory-index.js. Read by the Notes page, once at the start (files
 // written while the app was closed) and by the projects watcher (files written while it is open).
 // A pass is asynchronous: what of it holds this thread is named for the stall log here.
 const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
@@ -2590,7 +2562,7 @@ ipcMain.handle('save-memory', async (_event, filePath, content, base) => {
     if (!resolved.endsWith('.md')) return { ok: false, error: 'Only files that end in .md are saved here.' };
     if (!memoryPaths.allows(resolved)) {
       log.warn(`[memory] refused a save to a file the memory list does not hold: ${resolved}`);
-      return { ok: false, error: 'This file is not in the list of agent files any more. Copy your text, refresh the list, and open the file again.' };
+      return { ok: false, error: 'This file is not in the list of notes any more. Copy your text, refresh the list, and open the file again.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'The file is not there any more. It may have been moved, renamed or deleted.' };
     return saveTextFile(resolved, content, base);

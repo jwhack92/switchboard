@@ -132,8 +132,9 @@ const PLACES = {
     await page.waitFor('the file', `fpViewerPanel.getContent().includes('Gate')`);
     has('over a file', await menu('#file-panel .viewer-more-btn'), file);
     await page.click('.fp-files-btn', 'Files');
-    await tab('plans');
-    await page.click('#plans-content .session-item', 'a plan');
+    await tab('memory');
+    await page.click('#note-kinds [data-kind="plan"]', 'the plans alone');
+    await page.click('#memory-content .plan-item', 'a plan');
     has('over a plan', await menu('#plan-viewer .viewer-more-btn'), [...file, 'Copy the text']);
   },
   async 'diff-layout'({ page, run, has }) {
@@ -187,6 +188,15 @@ const PLACES = {
     await page.click('.sidebar-tab[data-tab="projects"]', 'the tab Projects');
     has('the menu over all projects', await menu('.overview-menu'), ['Add folder…', 'New project…']);
     await page.click('.sidebar-tab[data-tab="sessions"]', 'the tab Sessions');
+  },
+  async 'plans'({ page, tab, has }) {
+    await tab('memory');
+    await page.click('#note-kinds [data-kind="plan"]', 'the plans alone');
+    has('the plans', await page.eval(`[...document.querySelectorAll('#memory-content .session-summary')].map((el) => el.textContent)`), ['Plan of the gate']);
+  },
+  async 'agent-files'({ page, tab, has }) {
+    await tab('memory');
+    has('the kinds', await page.eval(`[...document.querySelectorAll('#note-kinds button')].map((el) => el.textContent)`), ['Memory', 'Handoffs', 'Knowledge']);
   },
   async 'project-page'({ page, project, menu, has }) {
     await page.eval(`clickTab('projects'); selectProject(${js(project())}, { tab: 'overview' }); 0`);

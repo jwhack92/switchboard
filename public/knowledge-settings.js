@@ -31,7 +31,7 @@ function drawKnowledgeFolders(field, folders, said = '') {
     text.append(el('div', 'knowledge-folder-path', folder.path), el('div', 'knowledge-folder-state' + (isWrong ? ' is-wrong' : ''), knowledgeFolderWords(folder)));
     const remove = el('button', 'settings-check-updates-btn', 'Remove');
     remove.type = 'button';
-    remove.title = 'Take this folder out of the Agent files tab. Its files stay as they are.';
+    remove.title = 'Take this folder out of the Notes. Its files stay as they are.';
     remove.setAttribute('aria-label', `Remove ${folder.path}`);
     remove.addEventListener('click', () => removeKnowledgeFolder(field, folder.path));
     row.append(text, remove);

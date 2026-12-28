@@ -62,7 +62,7 @@ async function runChecks(run, out, results) {
   await check('Ask beside the search opens the page, with the keyboard in its field and what was typed', async () => {
     [page] = await app.windows(1);
     await page.waitFor('all notes', `api.searchNotes('spring', false).then((a) => !a.reading && a.count === 1)`, 20000);
-    await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Agent files');
+    await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Notes');
     await page.waitFor('the button', shown('#ask-notes-btn'));
     await page.fill('#search-input', 'spring', 'the search box');
     await page.click('#ask-notes-btn', 'Ask');

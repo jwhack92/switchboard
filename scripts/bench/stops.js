@@ -190,7 +190,7 @@ async function measure(run, options, sessions, spare) {
     });
     await action('Projects tab', async () => { await tab('projects'); await until('the projects', `document.querySelector('#projects-content').childElementCount > 0`); await sleep(500); }, { after: back });
     await action('Stats', async () => { await tab('stats'); await sleep(1200); }, { after: back });
-    await action('Agent files', async () => { await tab('memory'); await sleep(1000); }, { after: back });
+    await action('Notes', async () => { await tab('memory'); await sleep(1000); }, { after: back });
     await action('Git changes, and a file of 4,000 lines', async () => {
       await tab('projects');
       await page.value(`void selectProject(${q(run.projectId)}, { tab: 'git' })`, WAIT_MS);

@@ -310,8 +310,10 @@ async function measurePress(run, version, add, options) {
     await press('the search, four letters', { event: 'keydown', act: async () => { for (const ch of 'tide') await letter(ch); }, test: `searchMatchIds !== null && document.getElementById('search-input').value === 'tide' && __bench.rows().length > 0`, after: async () => { await page.value(`document.getElementById('search-clear').click()`); await sleep(400); } });
   });
   await many(['the tab Memory'], () => press('the tab Memory', { event: 'click', act: () => click(tab('memory')), test: `__bench.shown('#memory-content .memory-item, #memory-content .project-header')`, after: async () => { await sleep(300); await click(tab('sessions')); await sleep(200); } }));
+  // The version of before has no kinds.
+  const kind = (name) => page.value(`void document.querySelector('#note-kinds [data-kind="${name}"]')?.click()`);
   await many(['an agent file'], async (i) => {
-    if (!i) { await click(tab('memory')); await sleep(1500); }
+    if (!i) { await click(tab('memory')); await kind('memory'); await sleep(1500); }
     const files = await page.value(`[...document.querySelectorAll('#memory-content .memory-item')].filter((el) => el.getClientRects().length && /CLAUDE/.test(el.dataset.filepath)).map((el) => el.dataset.filepath)`);
     // Those of the folders: each has a heading of its own.
     const heads = files.map((file) => ({ file, head: /^# (About \d+)/.exec(fs.readFileSync(file, 'utf8'))?.[1] })).filter(({ head }) => head);
@@ -322,6 +324,7 @@ async function measurePress(run, version, add, options) {
   await many(['a note of a knowledge folder'], async (i) => {
     if (!i) {
       await click(tab('memory'));
+      await kind('kb');
       await sleep(1500);
       const groups = `[...document.querySelectorAll('#memory-content .project-header[aria-expanded="false"]')].filter((el) => /harbor-book|part 0/.test(el.textContent) && el.getClientRects().length)`;
       if (!await page.value(`document.body.textContent.includes('harbor-book')`)) throw new Error('this version has no notes');

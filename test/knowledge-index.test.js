@@ -171,10 +171,13 @@ test('handoffs: the title, the project, the date, and search rows of their own t
     { session_id: 's1', path: one, written_at: '2026-01-01T00:00:00Z', consumed_by: 's2' },
     { session_id: 's2', path: two, written_at: '2026-01-02T00:00:00Z' }] }));
   await h.pass();
-  assert.deepEqual(index.list().handoffs.files, [{ path: two, rel: 'two.md', title: 'two.md', project: 'name of -w-app', modified: '2026-01-02T00:00:00.000Z' }]);
+  assert.deepEqual(index.list().handoffs.files, [
+    { path: two, rel: 'two.md', title: 'two.md', project: 'name of -w-app', modified: '2026-01-02T00:00:00.000Z' },
+    { path: one, rel: 'one.md', title: 'First one', project: 'name of -w-app', modified: '2026-01-01T00:00:00.000Z' }]);
+  assert.deepEqual([...index.followedHandoffs()], [one], 'which the graph leaves out');
   assert.equal(h.rows.get(two).type, 'handoff');
   assert.equal((await index.read(two)).kind, 'handoff');
-  assert.equal((await index.read(one)).ok, false);
+  assert.equal((await index.read(one)).content, '# First one');
 });
 
 test('a long note is in the index in parts that overlap, and a shorter text takes the extra parts away', async (t) => {

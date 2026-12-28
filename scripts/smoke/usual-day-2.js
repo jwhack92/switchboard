@@ -84,8 +84,8 @@ async function checkUsualDay2({ page, run, check, picture, session, kept, open }
   await check('a plan that was changed goes back to its session with one button', async () => {
     await page.typeLine('box');
     await atPrompt(id);
-    await page.click('.sidebar-tab[data-tab="plans"]', 'the tab Plans');
-    await page.click('#plans-content .plan-item', 'the plan');
+    await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Notes');
+    await page.click('#memory-content .plan-item', 'the plan');
     await page.waitFor('its text', `document.querySelector('#plan-viewer .cm-content')?.textContent.includes('First the left side.')`, 15000);
     await page.waitFor('the button', shown('.plan-session-btn'));
     await page.click('#plan-viewer .cm-content', 'the text');

@@ -120,12 +120,12 @@ function searchPage(globals = {}) {
       } },
       console: { error() {} },
       searchAlso: (tab, query, titlesOnly) => also.push([tab, query, titlesOnly]), searchAlsoWithList: async () => {}, hideSearchAlso: () => also.push(null),
-      searchStatusText, looseText: view.looseText, bestFirst: view.bestFirst, setSearchPassages: (...args) => passages.push(args),
+      searchStatusText, looseText: view.looseText, setSearchPassages: (...args) => passages.push(args),
       searchMatchIds: null, searchLimit: null, searchShown: null, searchMatchProjectPaths: null,
       showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false,
-      activeTab: 'sessions', cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
+      activeTab: 'sessions', cachedAllProjects: [],
       shortProjectPath: (p) => p,
-      renderPlans: (plans) => { page.plans = plans.map((p) => p.filename); }, renderMemories() {},
+      renderMemories() {},
       searchMemories: async (query, titlesOnly, isCurrent) => { notes.query = query; Object.assign(notes, { titlesOnly, isCurrent }); },
       refreshSidebar: () => { page.draws = (page.draws || 0) + 1; page.showSessionsFound(); },
       ...globals,
@@ -247,17 +247,7 @@ test('the Projects tab and the Sessions tab get every id; the sidebar draws the 
   }
 });
 
-test('plans are found by their own type, and counted; the notes are asked by their own search', async () => {
-  const plans = searchPage({ activeTab: 'plans' });
-  const asked = plans.search('a');
-  assert.equal(asked.args[0], 'plan');
-  asked.resolve(['p2']);
-  await nextTurn();
-  assert.deepEqual([...plans.page.plans], ['p2']);
-  assert.equal(plans.line(), '1 plan found.');
-  plans.search('ab').resolve(['p2', 'p1']);
-  await nextTurn();
-  assert.deepEqual([...plans.page.plans], ['p2', 'p1'], 'the best first');
+test('the notes are asked by their own search', async () => {
   const files = searchPage({ activeTab: 'memory' });
   files.search('a');
   assert.deepEqual([files.notes.query, files.notes.titlesOnly, files.notes.isCurrent()], ['a', false, true]);

@@ -932,11 +932,11 @@ test('the first hit of the words one types most is what they name, also after sl
   // Of a session on screen, and where it is another one, of none.
   const WORDS = [
     ['stop', 'stop', 'processes'], ['kill', 'stop', 'stop-tasks'], ['rename', 'rename', 'moved'], ['name', 'rename', null], ['pin', 'star', null], ['star', 'star', 'start'],
-    ['archive', 'tidy'], ['messages', 'messages', 'message-all'], ['history', 'messages', null], ['transcript', 'messages', null], ['agents', 'agents', null], ['next', 'next', null], ['files', 'files', 'note-graph'], ['changed', 'files', 'moved'],
+    ['archive', 'tidy'], ['messages', 'messages', 'message-all'], ['history', 'messages', null], ['transcript', 'messages', null], ['agents', 'agents', null], ['next', 'next', null], ['files', 'files', 'notes'], ['changed', 'files', 'moved'],
     ['work', 'work', null], ['copy', 'copy-id', null], ['git', 'git', null], ['commits', 'work', null], ['move', 'move', 'moved'], ['prompt', 'prompts', 'edit-prompts'], ['permission', 'waiting'], ['away', 'away'],
     ['usage', 'plan-use'], ['limit', 'plan-use'], ['tokens', 'plan-use'], ['message all', 'message-all'], ['new', 'move', 'start'], ['start', 'start'], ['folder', 'add-project'], ['grid', 'grid'],
-    ['settings', 'settings'], ['options', 'settings'], ['stats', 'stats'], ['notes', 'note-graph'], ['memory', 'processes'], ['cloud', 'cloud'], ['schedule', 'schedules'], ['schedules', 'schedules'], ['tidy', 'tidy'], ['help', 'help'], ['keys', 'keys'], ['window', 'move', 'window'],
-    ['plans', null], ['where is', 'moved'],
+    ['settings', 'settings'], ['options', 'settings'], ['stats', 'stats'], ['notes', 'notes'], ['memory', 'processes'], ['cloud', 'cloud'], ['schedule', 'schedules'], ['schedules', 'schedules'], ['tidy', 'tidy'], ['help', 'help'], ['keys', 'keys'], ['window', 'move', 'window'],
+    ['plans', 'notes'], ['handoffs', 'notes'], ['where is', 'moved'],
   ];
   const first = (h, word) => { h.press('KeyP'); h.typeText(word); const { actions } = h.findSwitcherExtras(word, { projects: [], actions: h.switcherActions(h.sessionOnScreen()), settings: h.switcherSettings, moved: h.switcherMoved }, new Map()); h.typeKey('Escape'); return actions[0]?.key.slice(7) ?? null; };
   const wrong = [];
@@ -960,13 +960,13 @@ test('an Undo is there for the word undo, narrowed by what was done, and the new
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'grid', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
-  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'grid', 'settings', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'grid', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'grid', 'settings', 'stats', 'notes', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
+  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'grid', 'settings', 'notes', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window'], 'no session on screen');
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'grid', 'settings', 'stats', 'notes', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
   ended.messageRecipients = () => [];
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'settings', 'stats', 'notes', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
   const ask = (more) => {
     const h = here(more);
     h.window.AskPage = { open: () => h.askedFor = true };

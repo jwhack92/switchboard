@@ -407,7 +407,8 @@ async function runChecks(run, out, results) {
       await page.key('End', { keyCode: 35, modifiers: 2 });
       await page.send('Input.insertText', { text });
     };
-    await tab('plans');
+    await tab('memory');
+    await page.click('#note-kinds [data-kind="plan"]', 'the plans alone');
     await page.click('.plan-item', 'the plan');
     await page.waitFor('its text', 'document.querySelector("#plan-viewer .cm-content")?.textContent.includes("First the left side.")');
     await typeAtEnd('Then the right side.');

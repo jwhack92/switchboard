@@ -67,10 +67,10 @@ async function checkExpected({ page, run, harbor, session, open, tab, picture })
     await page.waitFor('the second press to close them', `!(${settings})`);
 
     // A plan that was found opens where the word stands.
-    await tab('plans');
-    await page.waitFor('the plan', `document.getElementById('plans-content').textContent.includes('Build a crane')`);
+    await tab('memory');
+    await page.waitFor('the plan', `document.getElementById('memory-content').textContent.includes('Build a crane')`);
     await page.fill('#search-input', 'periwinkle', 'the search');
-    await page.click('#plans-content .search-line', 'the line that was found');
+    await page.click('#memory-content .plan-item .search-line', 'the line that was found');
     await page.waitFor('the word in view', `(() => {
       const line = [...document.querySelectorAll('#plan-viewer .cm-line, #plan-viewer .markdown-preview p')].find((el) => el.offsetParent && el.textContent.includes('periwinkle'));
       const at = line?.getBoundingClientRect(), view = document.getElementById('plan-viewer').getBoundingClientRect();
