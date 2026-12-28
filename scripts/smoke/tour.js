@@ -297,7 +297,7 @@ async function runChecks(run, out, results) {
       await openSessionHere(sessionMap.get(${JSON.stringify(SESSIONS.short.id)}));
     })()`);
     // The walk may have left the strip of sessions open, whose sign says it too.
-    await page.waitFor('the open session and its tab, marked in words', `[...document.querySelectorAll('#sidebar [aria-current]:not(.strip-session)')].filter((el) => el.checkVisibility()).map((el) => el.dataset.tab || el.dataset.sessionId).join() === ${JSON.stringify(`sessions,${SESSIONS.short.id}`)}`);
+    await page.waitFor('the open session and its tab, marked in words', `[...document.querySelectorAll('#sidebar [aria-current]:not(.strip-session)')].filter((el) => !el.closest('#memory-content') /* the open note, in a list that is hidden */).map((el) => el.dataset.tab || el.dataset.sessionId).join() === ${JSON.stringify(`sessions,${SESSIONS.short.id}`)}`);
     // Out of the terminal without the mouse, round the window, and back into it.
     const partNow = `document.activeElement.closest('#file-panel, #sidebar, #main, #status-bar')?.id`;
     await page.waitFor('the keyboard in the terminal', `document.activeElement === openSessions.get(activeSessionId)?.terminal.textarea`);

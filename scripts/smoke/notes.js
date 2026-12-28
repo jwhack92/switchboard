@@ -189,7 +189,7 @@ async function runChecks(run, out, results) {
 
   await check('a link opens a plan, and there is a way back', async () => {
     await follow('The plan');
-    await title('pier.md');
+    await title('Build a pier'); // as in the list
     await page.screenshot(path.join(out, 'notes-plan.png'));
     if (!await page.eval('planViewer.offsetParent !== null || planViewer.style.display === "flex"')) throw new Error('not in the plan viewer');
     await alt('ArrowLeft');
