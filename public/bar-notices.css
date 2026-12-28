@@ -75,10 +75,14 @@
 #status-bar > #bar-can-wait { flex-shrink: 1e16; }
 #status-bar > :is(#status-bar-activity, #status-bar-updater) { flex-shrink: 1e12; }
 #status-bar:not(:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))) > :is(#status-bar-activity, #status-bar-updater) { flex-shrink: 1e20; }
-/* There the bar has two lines (narrow.css), and a third one would take a row from the terminal. */
+/* A narrow bar, as beside a wide list: what the app has to say gets a line of its own over the others, so that these
+   stay where they are. The buttons take what the others leave, and Help always has its room. */
 @container bar (max-width: 640px) {
-  #bar-can-wait { margin-block: -3px; }    /* no higher than its buttons */
-  #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])) > #bar-can-wait { display: none; }
+  #bar-place > #status-bar > #status-bar-gap { display: none; }
+  #status-bar > #bar-can-wait { flex: 1 1 60px; margin-block: -3px; }    /* no higher than its buttons */
+  #bar-place > #status-bar > #waiting-count-btn[hidden] { display: none; }    /* it moves no notice there (late-comers.css) */
+  #bar-place > #status-bar > #status-bar-quota { flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
+  #status-bar > :is(#status-bar-note:not(:empty), .start-set-line), #status-bar:has(.bar-notice:not(.hidden, :empty, [hidden])) > #bar-notices { order: -1; flex: 0 1 100%; max-width: none; }
 }
 
 /* In Settings, beside the version (program-notice.js). */

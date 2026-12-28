@@ -524,7 +524,7 @@ test('the page has the style sheet, the scripts in their order, and one hidden c
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.equal(html.split('href="message-all-view.css"').length, 2);
   assert.equal(html.split('id="message-all-chip"').length, 2);
-  assert.match(html, /<div id="status-bar"[^>]*>.*<button id="message-all-chip" class="stop-btn" type="button" hidden><\/button><button id="waiting-count-btn"/);
+  assert.match(html, /<div id="status-bar"[^>]*>.*<button id="waiting-count-btn"[^>]*><\/button><button id="message-all-chip" class="stop-btn" type="button" hidden>/);
   const places = ['src="message-all-delivery.js"', 'src="message-all-view.js"', 'src="app.js"'].map((part) => html.indexOf(part));
   assert.ok(places.every((at, i) => at > (places[i - 1] ?? 0)), String(places));
 });
