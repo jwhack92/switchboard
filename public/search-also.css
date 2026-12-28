@@ -1,5 +1,5 @@
 /* What a search finds of the other kind (search-also.js): notes in the
-   Sessions tab, sessions in the Memory tab. */
+   Sessions tab, sessions in the Notes page. */
 #search-also { margin: 0 16px 10px; padding: 4px 0; border: 1px solid rgb(var(--c-veil) / 0.08); border-radius: 8px; background: rgb(var(--c-veil) / 0.03); }
 #search-also[hidden] { display: none; }
 #search-also button {

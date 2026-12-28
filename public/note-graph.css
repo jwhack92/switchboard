@@ -1,4 +1,4 @@
-/* The graph of the notes (note-graph-view.js) and its button in the Memory tab.
+/* The graph of the notes (note-graph-view.js) and its button in the Notes page.
    The colors of the graph are variables that the view takes from the theme of
    the terminal (graphColors in note-graph-model.js); the button is part of the
    sidebar and has the sidebar's. */

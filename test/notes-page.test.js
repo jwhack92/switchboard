@@ -25,6 +25,7 @@ function setup({ stored = {}, handoffs = 1 } = {}) {
     return simple.call(this, sel);
   };
   El.prototype.prepend = function prepend(child) { this.insertBefore(child, this.children[0]); };
+  El.prototype.focus = function focus() { window.document.activeElement = this; };
   window.document.querySelectorAll = (sel) => body.querySelectorAll(sel);
   const box = (id) => body.appendChild(Object.assign(new El(), { id }));
   const kinds = box('note-kinds');
@@ -52,7 +53,7 @@ function setup({ stored = {}, handoffs = 1 } = {}) {
     formatDate: (date) => date.toISOString().slice(0, 10), shortProjectPath: (path) => path.split('/').slice(-2).join('/'),
     closeNoteGraph() {}, takeViewTurn: () => () => true, needEditor: async () => '', alertDialog: async (text) => said.push(text),
     openNote: (note) => h.opened.push([note.kind, note.path, note.title]), refreshOpenNote() {},
-    searchAlsoWithList: async () => {}, showSearchStatus() {}, searchStatusText: () => '', withSearchLine: (item) => item,
+    searchAlsoWithList: async () => {}, showSearchStatus: (text) => { h.status = text; }, searchStatusText: ({ found }) => `${found} found.`, withSearchLine: (item) => item,
     clickTab: (name) => { h.tabs.push(name); window.activeTab = name; }, FirstStart: { show: () => { h.first++; } },
   });
   page.run('note-markup.js', 'note-list.js', 'plans-memory-view.js');
@@ -185,4 +186,182 @@ test('a source that fails is said, and the others are listed', async () => {
   await h.load();
   assert.match(h.list.textContent, /The plans could not be read/);
   assert.deepEqual(h.titles(), ['Paint 0', 'a.md']);
+});
+
+test('a plan that comes, changes or goes is on the open page as soon as main tells of it', async () => {
+  const h = setup();
+  await h.load();
+  h.plans = [{ filename: 'new.md', path: '/p/new.md', title: 'New plan', modified: day(9) }];
+  h.changed({ memory: false, plans: true });
+  await h.page.settle();
+  assert.deepEqual(h.titles(), ['New plan', 'Paint 0', 'a.md']);
+});
+
+test('a search made while notes are still being read says so, and is made again when all are read', async () => {
+  const h = setup();
+  await h.load();
+  const asked = [];
+  let answer = { ids: [], lines: {}, words: ['x'], reading: true };
+  h.page.api.searchNotes = async (query) => { asked.push(query); return answer; };
+  h.notes = { ...h.notes, reading: true };
+  await h.search('x');
+  assert.match(h.list.textContent, /Nothing found for \u201cx\u201d yet\./);
+  assert.match(h.status, /still being read/);
+  h.choose('handoff');
+  h.changed({ memory: false });
+  await h.page.settle();
+  assert.deepEqual(asked, ['x'], 'not all are read');
+  answer = { ids: ['/h/0.md'], lines: {}, words: ['x'], reading: false };
+  h.notes = { ...h.notes, reading: false };
+  h.changed({ memory: false });
+  await h.page.settle();
+  assert.deepEqual([asked, h.titles(), h.lit(), h.status], [['x', 'x'], ['Paint 0'], ['Handoffs'], '1 found.']);
+  h.changed({ memory: false });
+  await h.page.settle();
+  assert.equal(asked.length, 2, 'nothing more is to come');
+});
+
+test('the end of the reading is not missed when it is told while the search is on its way', async () => {
+  const h = setup();
+  h.notes = { ...h.notes, reading: true };
+  await h.load();
+  let go;
+  h.page.api.searchNotes = () => new Promise((resolve) => { go = resolve; });
+  const search = h.search('x');
+  h.notes = { ...h.notes, reading: false };
+  h.changed({ memory: false });
+  await h.page.settle();
+  h.page.api.searchNotes = async () => ({ ids: ['/h/0.md'], lines: {}, words: ['x'] });
+  go({ ids: [], lines: {}, words: ['x'], reading: true });
+  await search;
+  assert.deepEqual([h.titles(), h.status], [['Paint 0'], '1 found.']);
+});
+
+test('a new search begins at the top, more letters too; after it the list is where it was', async () => {
+  const h = setup({ handoffs: 200 });
+  await h.load();
+  h.list.children.at(-1).click();
+  h.list.scrollTop = 2400;
+  h.found = Array.from({ length: 200 }, (_, i) => `/h/${i}.md`);
+  await h.search('paint');
+  assert.equal(h.list.scrollTop, 0);
+  h.list.scrollTop = 300;
+  await h.search('paint');
+  assert.equal(h.list.scrollTop, 300, 'the same one, read again');
+  await h.search('paint 1');
+  assert.equal(h.list.scrollTop, 0);
+  h.choose('handoff');
+  h.page.eval('renderMemories')();
+  assert.deepEqual([h.list.scrollTop, h.titles().length], [2400, 150]);
+  h.list.scrollTop = 70;
+  await h.load();
+  assert.equal(h.list.scrollTop, 70, 'without a search nothing moves');
+});
+
+test('a kind that is clicked while a search is on its way holds for its answer, and is not remembered', async () => {
+  const h = setup();
+  await h.load();
+  let go;
+  h.page.api.searchNotes = () => new Promise((resolve) => { go = () => resolve({ ids: [A, PLAN], lines: {}, words: ['pier'] }); });
+  let search = h.search('pier');
+  h.choose('plan');
+  assert.deepEqual(h.lit(), ['Plans']);
+  go();
+  await search;
+  assert.deepEqual([h.lit(), h.titles(), h.page.window.localStorage.getItem('noteKind')], [['Plans'], ['Build a pier'], null]);
+  search = h.search('pier b');
+  h.choose('memory');
+  go();
+  await search;
+  assert.deepEqual([h.lit(), h.titles()], [['Memory'], ['a.md']]);
+  h.page.eval('renderMemories')();
+  assert.deepEqual(h.lit(), ['All']);
+  search = h.search('pier');
+  h.choose('plan');
+  h.page.eval('renderMemories')();
+  assert.deepEqual(h.lit(), ['All'], 'the search was given up before its answer');
+});
+
+test('plans with one title are told apart by their files, in every list', async () => {
+  const h = setup();
+  h.plans = [1, 2].map((i) => ({ filename: `p${i}.md`, path: `/p/p${i}.md`, title: 'Fix the login', modified: day(i) }));
+  await h.load();
+  const names = () => h.list.querySelectorAll('.session-summary').filter((el) => /login/.test(el.textContent)).map((el) => el.attributes['aria-label']);
+  assert.deepEqual(names(), ['Fix the login, Plan, p2.md', 'Fix the login, Plan, p1.md']);
+  h.choose('plan');
+  assert.deepEqual(names(), ['Fix the login, p2.md', 'Fix the login, p1.md']);
+  h.found = ['/p/p1.md', '/p/p2.md'];
+  await h.search('login');
+  assert.deepEqual(names(), ['Fix the login, Plan, p1.md', 'Fix the login, Plan, p2.md']);
+});
+
+test('a hit that the page has not listed yet is listed; the count is that of the list', async () => {
+  const h = setup();
+  await h.load();
+  h.plans = [{ filename: 'new.md', path: '/p/new.md', title: 'New plan', modified: day(9) }];
+  h.found = ['/p/new.md', '/p/gone.md'];
+  await h.search('new');
+  assert.deepEqual([h.titles(), h.status], [['New plan'], '1 found.']);
+});
+
+test('the list drawn anew leaves the keyboard on Show more, and a group closed in a search closed', async () => {
+  const h = setup({ handoffs: 200 });
+  await h.load();
+  h.list.children.at(-1).focus();
+  h.changed({ memory: false });
+  await h.page.settle();
+  assert.equal(h.page.window.document.activeElement, h.list.children.at(-1));
+  h.found = [A, PLAN];
+  await h.search('a');
+  const closed = () => h.list.querySelectorAll('.project-group').map((el) => el.classList.contains('collapsed'));
+  h.list.querySelectorAll('.project-header')[0].click();
+  await h.search('a');
+  assert.deepEqual(closed(), [true, false]);
+  await h.search('ab');
+  assert.deepEqual(closed(), [false, false]);
+});
+
+test('typed text of a plan or a memory file that was deleted is there when it is opened again', async () => {
+  const h = setup();
+  await h.load();
+  const { window, eval: run, api } = h.page;
+  const plan = { filename: 'calm-red-boat.md', path: PLAN, title: 'Build a pier' };
+  await run('openPlan')(plan);
+  type(window.planPanel, ' TYPED');
+  api.readPlan = async () => ({ content: '', filePath: '', missing: true, error: 'This plan is not there any more.' });
+  assert.equal(await run('openPlan')(plan), true);
+  assert.deepEqual([window.planPanel.getContent(), window.planPanel.filePath, window.planPanel.isDirty(), h.said], ['# Build a pier TYPED', PLAN, true, []]);
+  assert.equal(await run('openPlan')({ filename: 'other.md', path: '/p/other.md', title: 'x' }), false, 'without typed text it is gone');
+});
+
+test('F5 in a search reads the lists first, and then searches again', async () => {
+  const h = setup();
+  await h.load();
+  const { window, api } = h.page;
+  const asked = [];
+  const getPlans = api.getPlans;
+  api.getPlans = async () => { asked.push('plans'); return getPlans(); };
+  Object.assign(window, {
+    isDialogOpen: () => false, isViewShown: (el) => el.style.display !== 'none', historyAgents: {}, GitPageMenu: { refresh: (run) => run },
+    searchInput: { value: 'pier' }, runSearch: () => asked.push('search'),
+  });
+  h.page.run('page-refresh.js');
+  window.PageRefresh.actions()[0].run();
+  await h.page.settle();
+  assert.deepEqual(asked, ['plans', 'search']);
+  window.searchInput.value = '';
+  window.PageRefresh.actions()[0].run();
+  await h.page.settle();
+  assert.deepEqual(asked, ['plans', 'search', 'plans']);
+});
+
+test('the plans that could not be read are not said to be none', async () => {
+  const h = setup();
+  h.plans = [];
+  await h.load();
+  h.page.api.getPlans = async () => { throw new Error('no'); };
+  h.changed({ memory: false, plans: true });
+  await h.page.settle();
+  h.choose('plan');
+  assert.match(h.list.textContent, /The plans could not be read/);
 });

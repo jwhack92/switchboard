@@ -1,5 +1,5 @@
 'use strict';
-// The knowledge folders and handoffs of the Memory tab (knowledge-index.js) on real files: what is
+// The knowledge folders and handoffs of the Notes page (knowledge-index.js) on real files: what is
 // listed, which files a pass reads and writes, what may be read, and what a removed folder leaves.
 
 const test = require('node:test');
@@ -55,7 +55,8 @@ test('a pass lists and indexes the notes; the next one touches only what changed
   const b = h.write('kb/sub/b.md', '---\nname: beta\n---\ntext');
   h.write('claude/plans/p.md', 'plan');
   assert.deepEqual(index.list().folders.map((f) => f.state), ['loading']);
-  assert.deepEqual(await h.pass(), [a, b]);
+  assert.deepEqual(await h.pass(), [a, b, 'p.md'].sort());
+  h.rows.delete('p.md');
   const { folders: [folder], dead, reading } = index.list();
   assert.equal(reading, false);
   assert.deepEqual([folder.path, folder.name, folder.state], [h.at('kb'), 'kb', 'ok']);
@@ -331,10 +332,95 @@ test('one changed file is told once, so the page draws its list once', async (t)
   const { h } = setup(t);
   for (let i = 0; i < 60; i++) h.write(`kb/${i}.md`);
   await h.pass();
-  assert.equal(h.told.length, 2, 'of many files the names come first');
+  assert.ok(h.told.length > 1, 'of many files the page hears before the search has all of them');
   h.write('kb/3.md', '# Other title');
   await h.pass();
   assert.equal(h.told.length, 1);
+});
+
+const slowly = (h, ms) => (rows) => {
+  const from = performance.now();
+  while (performance.now() - from < ms);
+  for (const r of rows) { h.rows.set(r.id, r); h.written.push(r.id); }
+};
+const until = async (is) => { for (let i = 0; i < 2000 && !is(); i++) await new Promise((r) => { setTimeout(r, 2); }); assert.ok(is(), String(is)); };
+
+test('while the search is brought up to date for the first time, what is new is on the page at once', async (t) => {
+  let writeRows;
+  const { h, index } = setup(t, { writeRows: (rows) => writeRows(rows) });
+  writeRows = slowly(h, 8);
+  for (let i = 0; i < 80; i++) h.write(`claude/handoffs/${i}.md`, `# Handoff ${i}`, new Date(1.7e12 + i));
+  const done = index.refresh();
+  await until(() => h.written.length > 1);
+  assert.equal(h.written[0], h.at('claude/handoffs/79.md'), 'the newest is written first');
+  assert.ok(index.list().handoffs.files.every((f) => f.title.startsWith('Handoff ')), 'all have their titles');
+  assert.deepEqual([index.isReading(), index.isListing()], [true, false], 'the search has not all of them, and the links have');
+
+  h.told = [];
+  index.memoryRows([{ id: '/m/CLAUDE.md', title: 'app CLAUDE.md', body: 'x' }]);
+  await index.memoryPassed();
+  assert.deepEqual(h.told, [{ memory: true }]);
+  const late = h.write('claude/handoffs/late.md', '# Late one');
+  h.told = [];
+  index.refresh();
+  await until(() => h.told.length);
+  assert.equal(index.list().handoffs.files[0].title, 'Late one');
+  await until(() => h.rows.has(late));
+  assert.ok(h.written.length < 60, `${h.written.length} of 81 are written`);
+  assert.equal(index.isReading(), true);
+  await done;
+  await index.settled();
+  assert.deepEqual([h.rows.size, h.written.length, index.isReading()], [81, 81, false], 'each once');
+});
+
+test('texts that are too many to be held are read again when their turn comes', async (t) => {
+  const { h, index } = setup(t);
+  for (let i = 0; i < 6; i++) h.write(`kb/${i}.md`, `# Long ${i}\n${'word '.repeat(370000)}end${i}`);
+  await h.pass();
+  assert.equal(index.isReading(), false);
+  for (let i = 0; i < 6; i++) assert.ok([...h.rows.values()].some((r) => r.id.startsWith(h.at(`kb/${i}.md`)) && r.body.endsWith(`end${i}`)), String(i));
+});
+
+test('a knowledge folder that is slow holds up neither the handoffs nor the plans', async (t) => {
+  let answer;
+  const { h, index } = setup(t, { reachable: (paths) => new Promise((resolve) => { answer = () => resolve(paths); }) });
+  h.write('kb/a.md', '# Alpha');
+  h.write('claude/handoffs/one.md', '# First one');
+  h.write('claude/plans/p.md', '# Pier');
+  const done = index.refresh();
+  await until(() => h.told.length && h.rows.size === 2);
+  const { handoffs, folders: [folder] } = index.list();
+  assert.deepEqual([handoffs.state, handoffs.files[0].title, folder.state], ['ok', 'First one', 'loading']);
+  assert.deepEqual([h.told[0].plans, index.isReading(), index.isListing()], [true, true, true]);
+  answer();
+  await done;
+  assert.deepEqual([index.list().folders[0].files[0].title, index.isReading()], ['Alpha', false]);
+});
+
+test('plans that come, change and go are told, also when their folder is made later', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { h, index } = setup(t, { watch: (dir, options, cb) => {
+    if (!fs.existsSync(dir)) throw Object.assign(new Error('none'), { code: 'ENOENT' });
+    h.watched.set(dir, cb);
+    return Object.assign(new EventEmitter(), { close: () => h.watched.delete(dir) });
+  } });
+  const plans = h.at('claude/plans');
+  await h.pass();
+  assert.ok(!h.watched.has(plans));
+  h.write('claude/plans/a.md', '# One');
+  h.told = [];
+  t.mock.timers.tick(60000);
+  await index.settled();
+  assert.ok(h.watched.has(plans));
+  assert.deepEqual([h.told, h.rows.get('a.md').title], [[{ memory: false, plans: true }], 'One']);
+  const event = async (type, name) => { h.told = []; h.watched.get(plans)(type, name); t.mock.timers.tick(2000); await index.settled(); return h.told; };
+  h.write('claude/plans/a.md', '# Other');
+  assert.deepEqual(await event('change', 'a.md'), [{ memory: false, plans: true }]);
+  assert.deepEqual([(await index.plans()).map((p) => p.title), h.rows.get('a.md').title], [['Other'], 'Other']);
+  assert.deepEqual(await event('change', 'a.md'), [], 'nothing is different');
+  fs.rmSync(h.at('claude/plans/a.md'));
+  assert.deepEqual(await event('rename', 'a.md'), [{ memory: false, plans: true }]);
+  assert.deepEqual([await index.plans(), h.rows.size], [[], 0]);
 });
 
 test('nothing is written or told after close', async (t) => {

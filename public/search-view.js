@@ -93,7 +93,7 @@ function fillSearchLine(line, text, words) {
   return line;
 }
 
-/** A row of plans or agent files with the place where it matches below it. line: { snippet } or nothing. */
+/** A row of plans or memory files with the place where it matches below it. line: { snippet } or nothing. */
 function withSearchLine(item, line, words) {
   if (!line) return item;
   const el = document.createElement('div');

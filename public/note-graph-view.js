@@ -1,6 +1,6 @@
 // note-graph-view.js: the graph of the notes, over the main area.
 //
-// The Graph button of the Memory tab opens it, Escape and its Close button end
+// The Graph button of the Notes page opens it, Escape and its Close button end
 // it. Main answers once with every note and link (notes-graph); the range, the
 // filter and the neighbors are worked out here (note-graph-model.js). A worker
 // lays the dots out and sends their places, which are drawn when they come
@@ -549,7 +549,7 @@ function closeNoteGraph(options) {
   noteGraph?.close(options);
 }
 
-/** The Memory tab was opened (true) or left: the button is part of it, and so is the graph. */
+/** The Notes page was opened (true) or left: the button is part of it, and so is the graph. */
 function showNoteGraphButton(on) {
   document.getElementById('note-graph-tools').style.display = on ? '' : 'none';
   if (!on) closeNoteGraph({ focus: false });

@@ -1,4 +1,4 @@
-// note-view.js: reading notes in the Memory tab: links that can be clicked, what
+// note-view.js: reading notes in the Notes page: links that can be clicked, what
 // links here, and the view of a file that is read only. Back and forward are the
 // window's own (view-history.js); this file knows where in a note the reader was.
 //
@@ -520,7 +520,7 @@ function showNote(note, { heading = '', focus = false, find = [], line = 0, step
     } else if (note.kind === 'plan') {
       if (!planHasNav) addNoteNav(planPanel.toolbar);
       planHasNav = true;
-      isThere = await openPlan({ filename: nameOfPath(note.path), title: note.title }, stillWanted);
+      isThere = await openPlan({ filename: nameOfPath(note.path), path: note.path, title: note.title }, stillWanted);
       if (isThere) note.panelPath = planPanel.filePath;
     } else {
       toReader();
