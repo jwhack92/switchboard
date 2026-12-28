@@ -189,6 +189,18 @@ test('Escape and the same way again lead back; opened first of all it closes', a
   assert.equal(h.page.folderNow(), null);
 });
 
+test('given back by the settings it takes no turn: what is being opened still comes to the front', async () => {
+  const h = boot({ projects: harbor() });
+  let turns = 0;
+  h.ctx.takeViewTurn = () => { turns += 1; };
+  await h.open('C:/w/harbor');
+  h.document.activeElement = h.document.body;
+  h.page.showAgain();
+  assert.deepEqual([turns, h.page.folderNow(), h.document.activeElement.className], [1, 'C:/w/harbor', 'field']);
+  h.page.show('C:/w/pier');
+  assert.equal(turns, 2);
+});
+
 test('another folder takes the place of the first: the history is told, and each keeps its field', async () => {
   const h = boot({ projects: harbor() });
   await h.open('C:/w/harbor');

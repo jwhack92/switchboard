@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { RULES, messageFor, readText, tellingParts, endOf } = require('../folder-text-words');
+const { createCardTexts } = require('../card-texts');
 const { createFolderTexts, newestHandoff, keptTexts, MOST_KEPT, APART_MS } = require('../folder-texts');
 
 const NOW = 1_900_000_000_000;
@@ -55,7 +56,7 @@ function setup(more = {}) {
   const h = { nowMs: NOW, isOn: true, words: { a: NOW - MIN, b: NOW - 60 * MIN }, asked: [], sent: [], saved: null, stored: null, answer: { text: '{"done":["Painted."],"open":[],"next":["The pier."]}' }, left: null, ...more };
   h.make = () => createFolderTexts({
     registry: { broadcast: (...args) => h.sent.push(args) }, log: { warn() {}, error() {} },
-    askOther: async (one) => { h.asked.push(one); await h.gate; return h.answer; }, isOn: () => h.isOn, kept: (id) => (h.isOn && id === 'a' ? { where: 'Card of a.', now: '', next: '', atMs: 1 } : null),
+    askOther: async (one) => { h.asked.push(one); if (h.answer.error !== 'held') one.onStart(); await h.gate; return h.answer; }, isOn: () => h.isOn, kept: (id) => (h.isOn && id === 'a' ? { where: 'Card of a.', now: '', next: '', atMs: 1 } : null),
     standing: async (id) => (h.words[id] ? { pieces: [{ who: 'user', text: `do ${id}` }, ...said(`Said by ${id}.`)], wordsMs: h.words[id] } : null),
     titleOf: (id) => `T-${id}`, slugOf: (id) => `slug-${id}`, isWorking: () => false, handoff: async (slug) => { h.slug = slug; return h.left; },
     load: () => h.stored, save: (list) => { h.stored = structuredClone(list); }, now: () => h.nowMs,
@@ -73,7 +74,7 @@ test('a page that looks has a text written once, all windows are told, and it is
   const looked = await h.look();
   assert.deepEqual(looked, { ok: true, words: [{ id: 'a', said: 'Said by a.' }, { id: 'b', said: 'Said by b.' }], isWriting: true });
   const text = { done: ['Painted.'], open: [], next: ['The pier.'], atMs: NOW };
-  assert.deepEqual(h.sent, [['folder-text', { folder: 'C:\\w\\harbor', how: 'written', text }]]);
+  assert.deepEqual(h.sent, [['folder-text', { folder: 'C:\\w\\harbor', how: 'written', text, fullTillMs: 0 }]]);
   assert.equal((await h.look()).isWriting, false, 'nothing newer was said');
   assert.equal(h.asked.length, 1);
   assert.deepEqual(h.make().state({ folder: 'C:/W/harbor', ids: [] }).text, text, 'one folder in any spelling');
@@ -195,14 +196,98 @@ test('a look that may not write only reads the last words', async () => {
 test('of all windows with the overview together, few new texts are begun in ten minutes', async () => {
   const h = setup();
   const few = async (i) => { const answer = await h.texts.look({ folder: `/w/p${i}`, ids: ['a'], mayWrite: 'few' }); await settle(); return [answer.isWriting, answer.fullTillMs]; };
-  for (let i = 0; i < 4; i++) assert.deepEqual(await few(i), [true, 0]);
+  for (let i = 0; i < 4; i++) assert.deepEqual([await few(i), h.sent.at(-1)[1].fullTillMs], [[true, h.nowMs + MIN], 0]);
   h.nowMs += MIN;
-  assert.deepEqual(await few(4), [true, NOW + 10 * MIN], 'it says with the last one that there are no more');
+  assert.deepEqual([(await few(4))[0], h.sent.at(-1)[1].fullTillMs], [true, NOW + 10 * MIN], 'it says with the last one that there are no more');
   assert.deepEqual([await few(5), h.asked.length], [[false, NOW + 10 * MIN], 5]);
   await h.look('/w/own', ['b']);
   assert.equal(h.asked.length, 6, 'the page of one project is not held up');
   h.nowMs = NOW + 10 * MIN;
-  assert.deepEqual([await few(5), h.asked.length], [[true, 0], 7]);
+  assert.deepEqual([(await few(5))[0], h.asked.length], [true, 7]);
+});
+
+/** The same with the real way to Claude (card-texts.js), its queue too. ask: what stands in for Claude. */
+function real({ ask = async () => ({ text: '{"done":["Painted."],"open":[],"next":[]}' }), starts = null } = {}) {
+  const h = { nowMs: NOW, isLimited: false, runs: [], sent: [] };
+  const log = { warn() {}, error() {} };
+  const registry = { broadcast: (name, of) => name === 'folder-text' && h.sent.push([of.folder, of.how, of.fullTillMs]), windowIdOf: () => 1 };
+  h.cards = createCardTexts({
+    registry, log, now: () => h.nowMs, entryOf: () => null, standing: async () => ({ pieces: said('Card.'), wordsMs: NOW - 3000, typedMs: 0 }), titleOf: (id) => `T-${id}`,
+    isLimited: () => h.isLimited, haltedNow: () => false, settings: () => ({}), load: () => null, save() {}, loadStarts: () => starts,
+    once: { ask: (one) => { h.runs.push(h.nowMs); return ask(one, h); }, stop() {} }, setTimer: () => 0, clearTimer() {},
+  });
+  h.texts = createFolderTexts({
+    registry, log, now: () => h.nowMs, askOther: h.cards.askOther, isOn: h.cards.isOn, kept: h.cards.kept, titleOf: (id) => `T-${id}`, slugOf: () => '',
+    standing: async (id) => ({ pieces: said(`Said by ${id}.`), wordsMs: NOW - MIN }), load: () => null, save() {},
+  });
+  h.few = async (i) => { const { isWriting, fullTillMs } = await h.texts.look({ folder: `/w/p${i}`, ids: [`s${i}`], mayWrite: 'few' }); return [isWriting, fullTillMs]; };
+  return h;
+}
+
+test('for the overviews one text is written at a time, and who asks meanwhile is told to wait a little', async () => {
+  const open = [];
+  const h = real({ ask: () => new Promise((done) => { open.push(() => done({ text: '{"done":["Painted."],"open":[],"next":[]}' })); }) });
+  assert.deepEqual(await Promise.all([0, 1, 2, 3, 4, 5, 6].map(h.few)), [[true, NOW + MIN], ...Array(6).fill([false, NOW + MIN])]);
+  await settle();
+  for (let i = 1; i <= 5; i++) {
+    assert.equal(h.runs.length, i);
+    open.at(-1)();
+    await settle();
+    assert.deepEqual(h.sent.at(-1), [`/w/p${i - 1}`, 'written', i < 5 ? 0 : NOW + 10 * MIN], 'its end says whether there is room for the next one');
+    await h.few(i);
+    await settle();
+  }
+  assert.equal(h.runs.length, 5);
+});
+
+test('a text that could not be sent takes no place among the few, and is not asked for in a circle', async () => {
+  const h = real();
+  h.isLimited = true;
+  for (let i = 0; i < 9; i++) { await h.few(i); await settle(); }
+  assert.deepEqual([h.sent, h.runs.length], [[['/w/p0', 'held', NOW + MIN]], 0], 'one try in a minute for all');
+  h.isLimited = false;
+  h.nowMs += MIN;
+  for (let i = 0; i < 9; i++) { await h.few(i); await settle(); }
+  assert.equal(h.runs.length, 5);
+});
+
+test('it counts from when it goes to Claude, also when it waited long for a card', async () => {
+  let open;
+  let isFirst = true;
+  const h = real({ ask: async () => { if (isFirst) { isFirst = false; await new Promise((done) => { open = done; }); } return { text: '{"done":["x."],"open":[],"next":[]}' }; } });
+  h.cards.askOther({ rules: 'r', message: 'of the page of a project' });
+  assert.equal((await h.few(0))[0], true);
+  await settle();
+  h.nowMs += 9 * MIN;
+  assert.deepEqual(await h.few(1), [false, h.nowMs + MIN]);
+  open();
+  await settle();
+  for (let m = 9; m < 19; m++) { h.nowMs = NOW + m * MIN; for (let i = 1; i < 9; i++) { await h.few(i); await settle(); } }
+  assert.equal(h.runs.length, 1 + 5);
+  h.nowMs = NOW + 19 * MIN;
+  await h.few(8);
+  await settle();
+  assert.equal(h.runs.length, 1 + 6);
+});
+
+test('a clock that is set back makes no room for more, and holds nothing up for long', async () => {
+  const h = real();
+  for (let i = 0; i < 6; i++) { await h.few(i); await settle(); }
+  h.nowMs -= 24 * 60 * MIN;
+  assert.deepEqual(await h.few(5), [false, h.nowMs + 10 * MIN]);
+  assert.equal(h.runs.length, 5);
+  h.nowMs += 10 * MIN;
+  await h.few(5);
+  await settle();
+  assert.equal(h.runs.length, 6);
+  h.isLimited = true;
+  await h.few(6);
+  await settle();
+  h.isLimited = false;
+  h.nowMs -= 24 * 60 * MIN;
+  await h.few(6);
+  await settle();
+  assert.equal(h.runs.length, 7);
 });
 
 test('a text that fails counts among the few', async () => {
