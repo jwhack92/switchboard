@@ -89,11 +89,19 @@ test('the header has "+" and the menu, and both are for its project as the list 
 test('a session in a worktree stands under the header of its repository, also when the list has no other of it', () => {
   const night = project('/w/live/.claude/worktrees/night', ['n'], 1);
   assert.deepEqual(boot({ projects: [...PROJECTS(), night], running: ['run', 'n', 'a'] }).groups(), ['live 2: run n', 'shop: a']);
-  const page = boot({ projects: [night], running: ['n'] });
-  const bound = [];
-  page.context.bindHeaderButtons = (head, { projectPath, sessions }) => bound.push([head.id, projectPath, sessions.map(({ sessionId }) => sessionId).join()]);
-  page.draw();
-  assert.deepEqual([page.groups(), bound], [['live: n'], [['ah-' + page.context.folderId('/w/live'), '/w/live', 'n']]], 'what its menu is for are those in the worktree');
+  // m does not run and has no card: it is not what the header is for.
+  const only = project('/w/live/.claude/worktrees/night', ['n', 'm'], 1);
+  const ids = (sessions) => sessions.map(({ sessionId }) => sessionId).join();
+  const boundOf = (options) => {
+    const page = boot({ ...options, sessionMap: new Map(options.projects.flatMap((one) => one.sessions).map((one) => [one.sessionId, one])) });
+    const bound = [];
+    page.context.bindHeaderButtons = (head, { projectPath, sessions }, { onTop }) => bound.push([head.id, projectPath, ids(sessions), ids(onTop)]);
+    page.draw();
+    return [page.groups(), bound[0].slice(1), bound[0][0] === 'ah-' + page.context.folderId('/w/live')];
+  };
+  assert.deepEqual(boundOf({ projects: [only], running: ['n'] }), [['live: n'], ['/w/live', 'n', 'n'], true]);
+  const [, [, own, onTop]] = boundOf({ projects: [...PROJECTS(), night], running: ['run', 'n'] });
+  assert.deepEqual([own.includes('n'), onTop], [false, 'run,n'], 'what is archived there are its own, what is stopped all under it');
 });
 
 test('one line says the worktree or the branch behind the name, also of more sessions than cards are made for', async () => {
