@@ -750,6 +750,8 @@ contextBridge.exposeInMainWorld('api', {
   onProgramChanged: (callback) => { ipcRenderer.on('program-changed', () => callback()); },
   dismissProgramNotice: () => ipcRenderer.invoke('dismiss-program-notice'),
   restartProgram: () => ipcRenderer.invoke('restart-program'),
+  // What "npm start" did about a new version, for one page, once
+  takeUpdateNote: () => ipcRenderer.invoke('take-update-note'),
 
   // Auto-updater
   updaterCheck: () => ipcRenderer.invoke('updater-check'),

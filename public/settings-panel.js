@@ -296,7 +296,9 @@
       field('sv-check-updates-btn').addEventListener('click', () => {
         // What comes of it is told by the events; a failure is one of them.
         Promise.resolve(window.api.updaterCheck()).then((reply) => {
-          if (reply?.dev) field('sv-update-status').textContent = '— only an installed Switchboard can look for updates';
+          if (!reply?.dev) return;
+          field('sv-update-status').textContent = !window.SettingsList.updatesAtStart ? '— only an installed Switchboard can look for updates'
+            : save.valueOf('updateAtStart') ? '— npm start looks for a new version, and installs it' : '— looking for one at the start is turned off';
         }, () => {});
       });
 

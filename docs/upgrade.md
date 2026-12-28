@@ -2,6 +2,26 @@
 
 For a Switchboard that runs from a source folder. It was tried from `b5bfedf` to `integ/next`, to `integ/features`, and back, with one data folder that all of them used in turn.
 
+## A new version at each start
+
+`npm start` looks for a released version, installs it and then opens the app. On the branch `main` that is `origin/main`, on every other branch `origin/integ/features`. It waits at most 8 seconds for the network. The status bar says what happened. The icon on the taskbar and **Restart** in the app start the version that is there.
+
+The version that is there starts, and nothing is changed, when
+
+- Switchboard runs already, or there is no network and nothing new was fetched before,
+- the folder is a worktree made with `git worktree`, or no branch is checked out,
+- the branch has commits of its own,
+- a file of Switchboard was changed here, or a file of yours has the name of a new one,
+- the new version needs other packages. The status bar then has the lines to run.
+
+The status bar says the last two. A missing network and commits of its own are only said in the terminal.
+
+An update that breaks off, on a full disk for one, is put back.
+
+**To turn it off:** **Install a new version at each start** in **Global settings**. If the app does not open, write `{ "on": false }` into the file `update-at-start.json` in the folder `.switchboard` in your home folder.
+
+**To go back to an older version and stay there:** quit, `git checkout <commit>`, `npm start`. Without a branch nothing is installed. When other packages belong to it, run `npm install` between the two. `git checkout <branch>` goes back to the branch, and the next `npm start` installs what is new.
+
 ## A look at it first
 
 `npm run try` in a worktree of the new version starts it beside the Switchboard you use, on a copy of your data in `.switchboard-try` in your home folder. `npm ci` has to be run there once. Its scheduled tasks are off, it reopens nothing, pinned sessions are not copied, and the key that works everywhere and the icon beside the clock stay with the one you use. The transcripts are the real ones: a session you go on with there goes on for good. `npm run try -- --new` starts again with a fresh copy; quit the one you tried first. While both run, only one starts scheduled tasks, and **Stop scheduled tasks** is for both. When you are done, delete the folder.

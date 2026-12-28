@@ -2690,6 +2690,7 @@ function globalSettingsSaved(now, value) {
   appLook.settingsSaved(now);
   fromAnywhere.settingsSaved(now);
   if ('answerKey' in now) answerBox.keepReady();
+  if ('updateAtStart' in now) appBuild.keepUpdateSetting();
   planUse.settingsSaved(now);
   linkAgain.settingsSaved(now);
   pullChecks.settingsSaved(now);
@@ -2874,6 +2875,7 @@ const SETTING_DEFAULTS = {
   goOnAfterLimit: false,    // sessions that a limit stopped go on by themselves when it is over (plan-use.js)
   // How the pull requests of the sessions stand: it asks GitHub, through gh (pull-checks.js).
   pullChecks: false,
+  updateAtStart: true,      // "npm start" installs a released version (app-build.js); only in a source folder
   cardTexts: true,          // where each session stands, written by a small model for its card (card-texts.js)
   cardTextModel: 'claude-haiku-5-5',
   permissionMode: null,
@@ -4452,11 +4454,12 @@ startSets = require('./start-sets-run').registerStartSets({
 // Which Switchboard this is, and whether the one on disk is another by now.
 const appBuild = require('./app-build').createAppBuild({
   app, log, root: __dirname, getSetting, setSetting, updater: autoUpdater, windowOf: registry.windowById,
-  loaded: () => Object.keys(require.cache),
+  loaded: () => Object.keys(require.cache), dataDir: DB_DIR, installsUpdates: () => settingsNow().updateAtStart,
   running: () => [...activeSessions.values()].filter((session) => !session.exited && !keptSessions.goesOn(session)).length,
 });
 ipcMain.handle('get-program-state', (event) => appBuild.state(registry.windowIdOf(event)));
 ipcMain.handle('dismiss-program-notice', () => appBuild.later());
+ipcMain.handle('take-update-note', () => appBuild.takeUpdateNote());
 ipcMain.handle('restart-program', () => {
   quitQuestion.run('restart', () => {
     mainFaults.noteExitPath('restart-program');
