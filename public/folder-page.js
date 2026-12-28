@@ -10,7 +10,7 @@
 //   FolderPage.screenChanged()     another session is the active one: the files beside the page stay the page's
 //   FolderPage.folderOfPanel(id)   the folder the file panel shows for this page, or ''
 //   FolderPage.dressCard(card, path)   the name of the project on a card becomes a button to its page
-//   FolderPage.showProjectsTab(hasProjects)   the tab of the projects made by hand, only for who has one
+//   FolderPage.paint(mark, path)   gives an element the color of a project
 //   FolderPage.ways()         { path, name, where } of each page there is, for the quick switcher
 //
 // It is only ever opened by the user, and the list of sessions does not move by it. Main writes "Where it stands"
@@ -105,13 +105,13 @@
   }
 
   /** The mark of the folder: the color that was chosen for it, else the one its cards have. */
-  function paint(at) {
-    const { dataset, style } = at.title;
-    const color = window.PinColors?.ofFolder(at.folder);
+  function paint(mark, folder) {
+    const { dataset, style } = mark;
+    const color = window.PinColors?.ofFolder(folder);
     if (color) dataset.pinColor = color; else delete dataset.pinColor;
     if (color) style.setProperty('--pin-color', window.PinColors.cssOf(color)); else style.removeProperty('--pin-color');
     delete dataset.hue;
-    window.ActiveTop?.dye(at.title, at.folder);
+    window.ActiveTop?.dye(mark, folder);
   }
 
   // --- Where it stands ---
@@ -139,12 +139,7 @@
       el('p', '', { textContent: said, dir: 'auto' }))));
   }
 
-  /** The sessions whose last words say how the folder stands: not terminals, and what a schedule started only when there is nothing else. */
-  function tellingIds() {
-    const sessions = sessionsNow().filter((session) => session.type !== 'terminal');
-    const own = sessions.filter((session) => !session.scheduleId && !session.scripted);
-    return (own.length ? own : sessions).slice(0, 5).map((session) => session.sessionId);
-  }
+  const tellingIds = () => Model.tellingOf(sessionsNow()).slice(0, 5).map((session) => session.sessionId);
 
   const shownIds = (at) => [...at.list.children].map((row) => row.dataset.sessionId).filter(Boolean);
 
@@ -315,7 +310,7 @@
   // --- On screen, and away ---
 
   function draw(at) {
-    paint(at);
+    paint(at.title, at.folder);
     at.box.refresh();
     drawStanding(at, { mayWait: true });
     drawRows(at);
@@ -441,16 +436,5 @@
     toggle(goes.dataset.project);
   }, true);
 
-  // --- The tab Projects ---
-
-  // It is for projects that were made by hand. Who has none has nothing on it: every folder is a project here.
-  const TAB_KEY = 'hasMadeProjects';    // so that the tab stands there at once in the next window
-  const projectsTab = document.querySelector('.sidebar-tab[data-tab="projects"]');
-  function showProjectsTab(hasProjects) {
-    projectsTab.hidden = !hasProjects && activeTab !== 'projects';
-    localStorage.setItem(TAB_KEY, hasProjects ? '1' : '');
-  }
-  if (localStorage.getItem(TAB_KEY)) projectsTab.hidden = false;
-
-  window.FolderPage = { showProjectsTab, open, toggle, show, hide, isOpen, folderNow, refresh, screenChanged, folderOfPanel, dressCard, ways };
+  window.FolderPage = { paint, open, toggle, show, hide, isOpen, folderNow, refresh, screenChanged, folderOfPanel, dressCard, ways };
 })();

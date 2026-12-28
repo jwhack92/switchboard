@@ -225,7 +225,7 @@ function createHands({ run, repo, inMain, typing, promised, isStarted, noteStopp
     projects: viaTab('projects'),
     plans: viaTab('plans'),
     memory: viaTab('memory'),
-    project: async (page) => await viaTab('projects')(page) && (await sleep(100), click(page, '#projects-content .proj-row')),
+    project: async (page) => await viaTab('projects')(page) && (await sleep(100), click(page, '#overview-viewer .overview-name')),
     projectSettings: (page) => choose(page, '#sidebar-content .project-more-btn', 'Folder settings'),
     newDialog: async (page) => await click(page, '#sidebar-content .project-new-btn') && click(page, '.new-session-popover .popover-option:nth-child(2)'),
   };

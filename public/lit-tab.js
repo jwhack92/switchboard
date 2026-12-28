@@ -5,13 +5,15 @@
 // "Sessions" and the sessions were not to be seen. Now it brings them back, and
 // nothing in the list moves. A click while nothing covers them still does nothing.
 //
+// The tab Projects always opens the overview of all projects (projects-overview.js).
+//
 // What was typed in the settings is kept, as when another tab is clicked: Back leads there.
 //
 // Reads when called: activeTab, gridViewActive, activeSessionId, activeTaskView, openSessions,
 // the elements of the views (app.js), hideAllViewers (plans-memory-view.js), SessionRecent
 // (session-recent.js), showSession, fitAndScroll (terminal-manager.js), markGridCardAgain
 // (grid-view.js), isViewShown, uncoverPage (view-history.js), openedNote (note-view.js),
-// showProjectHome (projects-view.js), takeViewTurn (view-turn.js).
+// takeViewTurn (view-turn.js), ProjectsOverview (projects-overview.js).
 
 /** The terminals, or the grid, in place of whatever page is there. */
 function showTerminalsAgain() {
@@ -36,16 +38,13 @@ function showTerminalsAgain() {
 function isTabCovered() {
   if (activeTab === 'sessions') return !isViewShown(terminalArea);
   if (activeTab === 'stats') return !isViewShown(statsViewer); // the grid or a session can have come by its key
-  return isViewShown(settingsViewer) || isViewShown(jsonlViewer) || !!globalThis.AskPage?.isOpen() || !!globalThis.FolderPage?.isOpen();
+  return isViewShown(settingsViewer) || isViewShown(jsonlViewer) || !!globalThis.AskPage?.isOpen() || !!globalThis.FolderPage?.isOpen() || !!globalThis.ProjectsOverview?.isOpen();
 }
 
 function showLitTab() {
   if (!isTabCovered()) return;
   takeViewTurn(); // a session that opens late stays behind this
-  if (activeTab === 'projects') {
-    hideAllViewers();
-    showProjectHome();
-  } else if (activeTab === 'stats') uncoverPage(statsViewer);
+  if (activeTab === 'stats') uncoverPage(statsViewer);
   else if (activeTab !== 'sessions' && openedNote) uncoverPage(openedNote.kind === 'plan' ? planViewer : memoryViewer);
   else showTerminalsAgain();
 }

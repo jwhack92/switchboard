@@ -172,3 +172,22 @@ test('the newest handoff is read, and only from the folder of the handoffs', asy
     assert.equal(await newestHandoff(path.join(dir, 'h'), 'C--none'), null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the overview gets what is kept of many folders at once, in their order, and nothing is read or written for it', async () => {
+  const h = setup();
+  await h.look();
+  h.asked.length = 0;
+  const { ok, isOn, folders } = h.texts.states({ folders: [{ folder: 'C:/w/pier', ids: ['x'] }, { folder: 'c:/w/HARBOR', ids: ['a'] }, null] });
+  assert.deepEqual([ok, isOn, folders.length, h.asked.length], [true, true, 3, 0]);
+  assert.deepEqual(folders[0], { text: null, cards: {}, isWriting: false });
+  assert.deepEqual([folders[1].text.done, Object.keys(folders[1].cards)], [['Painted.'], ['a']]);
+  assert.deepEqual(folders[2], folders[0], 'what is no folder keeps its place');
+  assert.deepEqual(h.texts.states(null).folders, []);
+});
+
+test('a look that may not write only reads the last words', async () => {
+  const h = setup();
+  const answer = await h.texts.look({ folder: '/w/harbor', ids: ['a'], mayWrite: false });
+  await settle();
+  assert.deepEqual([answer.words, answer.isWriting, h.asked.length], [[{ id: 'a', said: 'Said by a.' }], false, 0]);
+});

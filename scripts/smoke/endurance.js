@@ -107,7 +107,7 @@ async function typeKeys(page, id) {
 
 function steps({ run, app, windows }) {
   const [first, second, third] = windows;
-  const tab = (page, name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+  const tab = (page, name) => (name === 'projects' ? page.eval(`clickTab('projects'); 1`) : page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`));
   const gone = (page, what, selector) => page.waitFor(`${what} to close`, `!(${shown(selector)})`, WAIT_MS);
   const stop = async (page, id) => {
     const { pid } = await programOf(run, id);

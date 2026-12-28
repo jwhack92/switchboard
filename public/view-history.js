@@ -21,14 +21,14 @@
 // window shows now is passed over.
 //
 // The first part is pure. The rest reads these when it is called:
-//   app.js: activeSessionId, activeTab, activeTaskView, openSessions, sessionMap,
+//   app.js: showTab, activeSessionId, activeTab, activeTaskView, openSessions, sessionMap,
 //     isOwnedElsewhere, the elements of the views
 //   quick-switcher.js: showTerminalArea, closeCoveringViews, showQuickSwitchNote, ignoreHeldKey
 //   history-page.js: historyKeyPlace, historyIsCovered
 //   note-view.js: openedNote, viewOfNote, placeInNote, updateNoteNav
 //   note-graph-view.js: noteGraph
 //   grid-view.js, projects-view.js, task-runner.js, jsonl-viewer.js, agents-page.js, ask-page.js,
-//   settings-panel.js, dialogs.js: the function that opens each view
+//   folder-page.js, projects-overview.js, settings-panel.js, dialogs.js: the function that opens each view
 
 const VIEW_HISTORY_MAX = 50;
 /** A view on screen for less than this was only passed through. */
@@ -189,6 +189,7 @@ function viewOnScreen() {
   if (isViewShown(planViewer) || isViewShown(memoryViewer)) return openedNote && viewOfNote(openedNote);
   if (isViewShown(statsViewer)) return { kind: 'stats', id: '' };
   if (globalThis.AskPage?.isOpen()) return { kind: 'ask', id: '' };
+  if (globalThis.ProjectsOverview?.isOpen()) return { kind: 'projects', id: '' };
   if (globalThis.FolderPage?.isOpen()) return { kind: 'folder', id: window.FolderPage.folderNow() };
   if (isViewShown(projectViewer)) return selectedProject() ? { kind: 'project', id: selectedProject().id } : null;
   if (!isViewShown(terminalArea)) return null;
@@ -210,8 +211,12 @@ function canShowView(view) {
   }
 }
 
+/** 'projects': the list of the projects that were made by hand, not their overview (showTab in app.js). */
 function clickTab(name) {
-  if (activeTab !== name) document.querySelector(`.sidebar-tab[data-tab="${name}"]`).click();
+  if (activeTab === name) return;
+  if (name !== 'projects') { document.querySelector(`.sidebar-tab[data-tab="${name}"]`).click(); return; }
+  takeViewTurn(); // as a click on a tab does (view-turn.js)
+  showTab(name);
 }
 
 /** A page that still holds what it held: nothing is read or written again, and typed text stays. */
@@ -274,6 +279,7 @@ async function showPastView(view) {
       return selectProject(view.id, { tab: projectTab(view.id) });
     case 'stats': return showStats();
     case 'ask': return window.AskPage.show();
+    case 'projects': return window.ProjectsOverview.show();
     case 'folder': return window.FolderPage.show(view.id);
     case 'settings': return returnToSettings(view.scope, view.projectPath) ? undefined : openSettingsViewer(view.scope, view.projectPath);
     default: return undefined;

@@ -181,7 +181,7 @@ async function runChecks(run, out, results) {
     await picture();
   });
 
-  const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+  const tab = (name) => (name === 'projects' ? page.eval(`clickTab('projects'); 1`) : page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`));
 
   // One redraw: the work of the script, then what the browser makes of it.
   const redraw = (what, change = '', resort = false) => profiled(`redraw-${what.replace(/\W+/g, '-')}`, async () => {

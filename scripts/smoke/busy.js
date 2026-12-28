@@ -93,7 +93,7 @@ async function runChecks(run, out, results) {
   const times = [];
   const timed = async (name, act) => { const from = Date.now(); const answer = await act(); times.push([name, Date.now() - from]); return answer; };
   const slow = (least, most, ...verbs) => fs.writeFileSync(path.join(run.gits, 'slow'), [`${least} ${most}`, ...verbs, ''].join('\n'));
-  const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+  const tab = (name) => (name === 'projects' ? page.eval(`clickTab('projects'); 1`) : page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`));
   const isTrue = async (where = page) => {
     const untrue = await where.eval('window.untrue.splice(0)');
     if (untrue.length) throw new Error(`it said: ${untrue.join(' / ')}`);
@@ -129,7 +129,7 @@ async function runChecks(run, out, results) {
         const own = JSON.stringify(made.id || made.project?.id);
         if (where === page) id = own;
         await where.eval('loadProjects()', 30000);
-        await where.click('.sidebar-tab[data-tab="projects"]', 'the tab projects');
+        await where.eval(`clickTab('projects'); 1`);
         await where.eval(`selectProject(${own}, { tab: 'git' }); 1`, 30000);
         await timed(`Git tab of ${name}: the first list`, () => where.waitFor('the changes', 'document.querySelectorAll(".git-file-row").length === 2', WAIT_MS));
         await where.waitFor('the last commit', `gitTabState(selectedProject().id).repositories[0].commits[0]?.subject === "Open the ${name}"`, WAIT_MS);

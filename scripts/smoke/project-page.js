@@ -28,7 +28,7 @@ async function checkProjectPage({ run, page, picture, narrow, session }) {
     fs.writeFileSync(path.join(project.root, 'plan-tracker.md'), '# Plan\n\n## Phase 1: Paint\n- [ ] Buy paint\n');
     fs.writeFileSync(path.join(project.root, 'todos.md'), '- [ ] Order rope\n');
     await page.eval(`window.api.setSessionAssignment(${id}, ${JSON.stringify(project.id)}, null).then(() => loadProjects())`);
-    await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click()`);
+    await page.eval(`clickTab('projects')`);
 
     // Every place a card had, from the first frame on. Without a wait for time: the last part to come is the list of files.
     const places = await page.eval(`(async () => {

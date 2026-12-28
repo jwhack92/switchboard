@@ -4,6 +4,7 @@
 // card-texts.js): the same switch, model and pause, and it counts among the same texts of an hour and the same cost.
 //
 // Nothing is written unless a page asks, and only when something was said in the folder since the last text.
+// The overview of all projects (public/projects-overview.js) asks for many at once, and that only reads what is kept.
 //
 //   folder-text-words.js      what is sent, and what is read out of the answer
 //   session-standing-read.js  what was said last in a session, read by the thread of session-files.js
@@ -20,6 +21,7 @@ const MOST_KEPT = 60;                  // folders
 const APART_MS = 5 * 60_000;           // between two texts of one folder
 const MOST_READ = 5;                   // sessions whose last words go in
 const MOST_ASKED = 200;                // sessions of a page whose own text is asked for
+const MOST_FOLDERS = 300;              // of one overview
 const MOST_WORDS = 3;                  // sessions whose last words stand there without a text
 const WORDS_CHARS = 220;
 const HANDOFF_BYTES = 256 * 1024;
@@ -94,9 +96,16 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
     return { ok: true, isOn: isOn(), text: isOn() ? shown(one.key) : null, cards, isWriting: looks.has(one.key) };
   }
 
+  /** What is there already of many folders, in their order. Nothing is read or written for it. */
+  function states(data) {
+    const folders = (Array.isArray(data?.folders) ? data.folders : []).slice(0, MOST_FOLDERS);
+    return { ok: true, isOn: isOn(), folders: folders.map((of) => { const { text = null, cards = {}, isWriting = false } = state(of); return { text, cards, isWriting }; }) };
+  }
+
   /**
    * Reads the last words of the folder, and has a text written when they are newer than the last one. ids: its
-   * sessions, the one used last first. → { ok, words: [{ id, said }], isWriting }. The text comes as 'folder-text'.
+   * sessions, the one used last first. mayWrite false: it only reads. → { ok, words: [{ id, said }], isWriting }.
+   * The text comes as 'folder-text'.
    */
   async function look(data) {
     const one = asked(data);
@@ -107,7 +116,7 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
     const sessions = read.filter((session) => session.pieces?.length);
     const words = sessions.map(({ id, pieces }) => ({ id, said: cleaned(pieces.findLast(({ who }) => who !== 'user')?.text || '', WORDS_CHARS) }))
       .filter(({ said }) => said).slice(0, MOST_WORDS);
-    if (sessions.length && isOn() && !looks.has(one.key) && isDue(one.key, sessions)) {
+    if (data.mayWrite !== false && sessions.length && isOn() && !looks.has(one.key) && isDue(one.key, sessions)) {
       looks.add(one.key);
       write(one, sessions).catch((err) => { log.warn(`[folder-texts] ${err.message}`); return 'failed'; }).then((how) => {
         looks.delete(one.key);
@@ -149,9 +158,10 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
   }
 
   return {
-    state, look,
+    state, states, look,
     registerIpc(ipcMain) {
       ipcMain.handle('folder-text', (_event, data) => state(data));
+      ipcMain.handle('folder-texts', (_event, data) => states(data));
       ipcMain.handle('folder-text-look', (_event, data) => look(data));
     },
   };

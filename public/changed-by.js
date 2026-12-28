@@ -193,7 +193,7 @@ function reviewChanges({ projectId, folderPath, sessionId, paths = null, select 
   state.review = { folderPath, sessionId, paths, show: paths ? 'turn' : 'session', select };
   setProjectGitView(projectId, 'changes');
   closeCoveringViews({ focus: false });
-  if (activeTab !== 'projects') document.querySelector('.sidebar-tab[data-tab="projects"]').click();
+  clickTab('projects');
   selectProject(projectId, { tab: 'git' });
 }
 

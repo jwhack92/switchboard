@@ -2,7 +2,6 @@
    sessions. Its bar with Close is that of the other pages. Loaded after ask-page.css. */
 
 #folder-viewer { position: absolute; inset: 0; display: flex; background: var(--c-ground); color: var(--c-text-84b); font-size: 13px; color-scheme: var(--scheme); }
-.sidebar-tab[hidden] { display: none; }
 
 .folder-page { display: flex; flex: 1; min-width: 0; flex-direction: column; }
 .folder-head { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; border-bottom: 1px solid rgb(var(--c-veil) / 0.06); background: var(--c-raised-21); }

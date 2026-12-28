@@ -1180,6 +1180,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
   showSessionsFound(); // a filter button draws the list again and changes what the line has to say
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
   window.FolderPage?.refresh();
+  window.ProjectsOverview?.refresh();
 }
 
 // --- The filters this window had before a reload (list-place.js) ---
@@ -1728,6 +1729,7 @@ whileVisible(() => {
     if (timeEl.textContent !== text) timeEl.textContent = text;
   }
   window.ActiveTop?.tick();
+  window.ProjectsOverview?.refresh();
 }, 30000);
 
 // Shared session map so all caches reference the same objects
@@ -1788,7 +1790,6 @@ function takeProjectLists(answer) {
   SessionChains.setOn(oneRow);
   cachedProjectTree = tree;
   cachedProjectTreeAll = treeAll;
-  window.FolderPage?.showProjectsTab(!!treeAll?.projects?.length);
   loadingStatus.style.display = 'none';
   loadingStatus.className = '';
   dedup(cachedProjects);
@@ -2419,10 +2420,17 @@ window.addEventListener('resize', () => {
 // --- Tab switching ---
 // The Sessions list still has the rows and the order of a search that a tab switch cleared.
 let listWasSearched = false;
+const tabShows = new Map(); // name of a tab → what shows it
+/**
+ * What a click on the tab does. 'projects' is the list of the projects that were made by hand, with the page of one:
+ * the click on that tab opens the overview of all projects (projects-overview.js), and a row there leads here.
+ * isUnder: a page comes over the terminals at once, so they are not shown first.
+ */
+function showTab(name, how) { tabShows.get(name)(how); }
 document.querySelectorAll('.sidebar-tab').forEach(tab => {
-  tab.addEventListener('click', () => {
+  tab.addEventListener('click', () => (tab.dataset.tab === 'projects' ? window.ProjectsOverview.open() : showTab(tab.dataset.tab)));
+  tabShows.set(tab.dataset.tab, ({ isUnder = false } = {}) => {
     const tabName = tab.dataset.tab;
-    if (!tabName) return;
     if (tabName === activeTab) { showLitTab(); return; } // lit-tab.js
     // Leaving the Projects tab takes its page, strip and pane with it —
     // otherwise the project chrome stays on screen under the next viewer.
@@ -2454,7 +2462,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       searchBar.style.display = '';
       searchInput.placeholder = SEARCH_SESSIONS;
       sidebarContent.style.display = '';
-      showTerminalsAgain(); // lit-tab.js
+      if (!isUnder) showTerminalsAgain(); // lit-tab.js
       // Catch up on changes that happened while on another tab
       SidebarMotion.seenAgain();
       if (projectReload.pending()) loadProjects({ resort: listWasSearched });

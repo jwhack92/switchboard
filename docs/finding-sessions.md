@@ -73,7 +73,7 @@ Each window has its own choice. The session on screen, and the list while the mo
 - The header of a group says how many sessions run or need you in it. A click folds it, and its menu renames it or takes it apart; the folders stay.
 - Drag folders and groups into the order you want, or press `Alt+Up` and `Alt+Down`. In the order by name a group stands at its own name, and a star on one of its folders keeps it at the top; moving one there changes the order to **By hand**.
 - Grouped by state or not at all, the list shows no groups.
-- Groups are the same in every window, folded or not. They show in the Projects tab too, and the quick switcher finds folders by the name of their group.
+- Groups are the same in every window, folded or not. They show in the list of the projects made by hand too, and the quick switcher finds folders by the name of their group.
 - A worktree goes with its repository.
 
 ### All sessions of a folder
