@@ -3,8 +3,10 @@
 // reset` do to the index, for the files somebody has seen in the list. No file
 // on disk is ever written. A commit is git-commit.js's.
 //
-//   setStaged(dir, files, on) → { changes, left, state }
+//   setStaged(dir, files, on, { own }) → { changes, left, state }
 //
+// own(root): rejects when `root`, the top Git names, is not that of the folder on screen (own-checkout.js).
+// Asked after the look and right before something is written, here and for a commit and a discard.
 // files: { path, code, oldPath, stamp, listedAt }, as they were in the list
 // somebody looked at; a path alone says nothing about that. changes: the list as
 // it is afterwards, and state all that git.js snapshot() says then, unless nothing was
@@ -139,6 +141,7 @@ const isFile = (one) => typeof one === 'string' || (!!one && typeof one.path ===
 async function apply(dir, files, on, options) {
   if (!Array.isArray(files) || !files.every(isFile)) throw new Error('This is not a list of files');
   const { root, head, changes, off, ownFilters, mustNameNoOther } = await git.changedFiles(dir);
+  await options?.own?.(root);
   notWhileCommitting(root);
   const { wanted, left } = await sortOut(root, changes, files, on);
   if (!wanted.length) return { changes, left };
@@ -152,6 +155,7 @@ async function apply(dir, files, on, options) {
   const lock = await lockFile(root);
   await indexFree(lock, options);
   await mustNameNoOther(); // the wait may have been long
+  await options?.own?.(root);
   const index = (options, input) => git.runBounded([...git.GLOBAL_ARGS, ...off, 'update-index', '--replace', ...options], root,
     { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, input });
   let undone = NOTHING;

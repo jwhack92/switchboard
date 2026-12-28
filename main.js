@@ -2070,7 +2070,7 @@ ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
 // the main process itself put in the panel: an MCP diff/file push, a preview
 // read, or a browser read. Everything else — any path a renderer bug or a
 // rendered preview could name — is refused here rather than written.
-ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, content, base) => {
+ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, content, base, repo) => {
   try {
     if (typeof content !== 'string') return { ok: false, error: 'The text did not arrive. Save it again.' };
     const resolved = path.resolve(filePath);
@@ -2080,6 +2080,8 @@ ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, 
       return { ok: false, error: 'Switchboard saves only files that it has opened itself. Copy your text, open the file again, and paste it there.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'The file is not there any more. It may have been moved, renamed or deleted.' };
+    // From the changes of a folder: they have to be its own. Whatever else is wrong with it does not keep the text from its file.
+    if (repo) await projects.mustBeOnScreen(repo.projectId, repo.folderPath).catch((err) => { if (err.code === 'NOT_OWN') throw err; });
     return saveTextFile(resolved, content, base);
   } catch (err) {
     return { ok: false, error: err.message };

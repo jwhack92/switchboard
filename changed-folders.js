@@ -12,12 +12,17 @@
 // told as it answers. A drive that does not answer is asked by itself (folder-access.js),
 // so that it holds up no other one.
 //
+// What a repository says of its worktrees is only a file in it, which somebody else may have
+// written. A folder counts as one when its own .git leads back to the same repository, and
+// one on another share is not looked at.
+//
 // The page never names a folder. What is found here gets an id (known-folders.js), and
 // with that id the Changes view can show the folder, stage, commit and discard in it.
 
 const fsp = require('fs/promises');
 const path = require('path');
 const { withoutFolders } = require('./log-detail');
+const { mustBeOwn, isSame, isElsewhere, commonDirOf, worktreesNamed } = require('./own-checkout');
 const SidebarModel = require('./public/sidebar-model');
 
 const AT_ONCE = 3;         // folders that git looks at
@@ -114,17 +119,50 @@ function createChangedFolders({ sessions, tempFolder = '', git, access, known, w
     return times;
   }
 
-  /** One folder as the page gets it, or with count 0 when all is committed. */
-  async function rowOf(root, repo) {
-    const { head, changes } = await git.folderChanges(root);
+  /** One folder as the page gets it, or with count 0 when all is committed. Null when it is no checkout of its own (own-checkout.js). */
+  async function rowOf(root) {
+    const readMs = now(); // what the page has learned since then is newer
+    const { root: top, head, changes } = await git.folderChanges(root);
+    if (!isSame(top, root)) return null;
     const folder = known.add(root);
     const times = await timesOf(root, changes);
     const files = changes.map((change, i) => ({ path: change.path, oldPath: change.oldPath || null, status: change.status, ms: times[i] }));
     files.sort((a, b) => b.ms - a.ms || (a.path < b.path ? -1 : 1));
     return {
-      id: known.idOf(folder), path: folder, repo, branch: head.detached ? '' : head.branch || '', head: head.oid || '',
-      count: files.length, ms: files[0]?.ms || 0, files: files.slice(0, FILES_TOLD),
+      id: known.idOf(folder), path: folder, branch: head.detached ? '' : head.branch || '', head: head.oid || '',
+      readMs, count: files.length, ms: files[0]?.ms || 0, files: files.slice(0, FILES_TOLD),
     };
+  }
+
+  const asked = new Map(); // folder → { now, next }: the look at it that runs, and the one after that
+  /**
+   * rowOf(), undefined when nobody waits for it by then. Sessions write faster than a large repository answers: whoever asks
+   * while a look runs gets the one after it, and all of them the same one.
+   */
+  function lookAt(root, wanted) {
+    const key = plainKey(root);
+    const running = asked.get(key);
+    if (running) return running.next ??= running.now.then(() => {}, () => {}).then(() => lookAt(root, wanted));
+    const now = few(async () => {
+      if (!wanted()) return undefined;
+      return await isThere(root) ? rowOf(root) : null; // a worktree whose folder was deleted by hand
+    }).finally(() => asked.delete(key));
+    asked.set(key, { now, next: null });
+    return now;
+  }
+
+  /** Of the folders a repository names as its worktrees: { own, silent }. silent: on a drive that does not answer. The first is where git was asked. */
+  async function checkoutsOf(root, roots) {
+    const near = roots.filter((one) => one === root || !isShare(one) || !isElsewhere(one, root));
+    const answering = new Set(await access.reachable(near));
+    const common = await commonDirOf(root);
+    const own = await Promise.all(near.map(async (one) => {
+      if (one === root) return true;
+      if (!common || !answering.has(one) || isElsewhere(one, root)) return false;
+      const its = await commonDirOf(one, root);
+      return !!its && isSame(its, common);
+    }));
+    return { own: near.filter((_one, i) => own[i]), silent: near.filter((one) => one !== root && !answering.has(one)) };
   }
 
   /**
@@ -140,28 +178,38 @@ function createChangedFolders({ sessions, tempFolder = '', git, access, known, w
     const names = [];         // what is asked about the sessions, after the folders
 
     async function folder(root, roots) {
-      await few(async () => {
+      try {
+        let seenNow;
+        // Another one asked, and does not want it any more.
+        do seenNow = await lookAt(root, wanted); while (seenNow === undefined && wanted());
+        if (seenNow === undefined) return;
+        if (!seenNow) { gone(root); return; }
+        const row = { ...seenNow, repo: await mainOf(roots) };
+        paths.push(row.path);
+        view.repos.set(row.path, roots);
         if (!wanted()) return;
-        try {
-          if (!await isThere(root)) return; // a worktree whose folder was deleted by hand
-          const row = await rowOf(root, await mainOf(roots));
-          paths.push(row.path);
-          view.repos.set(row.path, roots);
-          if (!wanted()) return;
-          tell({ row });
-          if (row.count) names.push({ row, roots });
-        } catch (err) {
-          if (NO_REPOSITORY.test(err.message)) return;
-          log.info?.(`[changes] a folder was not read: ${withoutFolders(err.message)}`);
-          unread.push({ folder: root, why: err.message });
-        }
-      });
+        tell({ row });
+        if (row.count) names.push({ row, roots });
+      } catch (err) {
+        if (NO_REPOSITORY.test(err.message)) { gone(root); return; }
+        log.info?.(`[changes] a folder was not read: ${withoutFolders(err.message)}`);
+        unread.push({ folder: root, why: err.message });
+      }
+    }
+
+    /** The page has had it, and there is nothing to look at any more. */
+    function gone(root) {
+      if (view.repos.delete(root) && wanted()) tell({ row: { id: known.idOf(root), path: root, repo: root, branch: '', head: '', count: 0, ms: 0, files: [], gone: true } });
     }
 
     async function repository(top) {
       let roots;
       try {
-        ({ roots } = await few(() => (wanted() ? git.worktrees(top) : { roots: [] })));
+        const named = await few(() => (wanted() ? git.worktrees(top) : null));
+        if (!named) return;
+        const { own, silent } = await checkoutsOf(named.root, named.roots);
+        for (const one of silent) unread.push({ folder: one, why: access.whyNot(one) });
+        roots = own;
       } catch (err) {
         if (!NO_REPOSITORY.test(err.message)) unread.push({ folder: top, why: err.message });
         return;
@@ -196,7 +244,7 @@ function createChangedFolders({ sessions, tempFolder = '', git, access, known, w
       }));
     }
     void tellNames(names, { tell, wanted, view });
-    return { paths, unread };
+    return { paths, unread: [...new Map(unread.map((one) => [plainKey(one.folder), one])).values()] };
   }
 
   /** One folder after the other: the thread that reads the transcripts has other questions too. */
@@ -235,12 +283,20 @@ function createChangedFolders({ sessions, tempFolder = '', git, access, known, w
     };
     let ran = await anyOf(folders);
     if (!ran && typeof sessionId === 'string' && await anyOf(await changedIn(sessionId))) ran = true;
-    const { root, roots } = ran || folders.length ? await git.worktrees(top) : { roots: [] };
-    if (!ran) {
-      const keys = roots.map((one) => plainKey(one));
-      ran = folders.some((one) => { const key = plainKey(one); return keys.some((own) => isWithin(key, own)); });
+    if (!ran && folders.length) {
+      // Another worktree of it that a session ran in, by the files of both: no git runs in a repository that no session has to do with.
+      const common = await commonDirOf(top);
+      const named = common ? [path.dirname(common), ...await worktreesNamed(common)].filter((one) => !isShare(one)) : [];
+      const keys = folders.map((one) => plainKey(one));
+      const used = await access.reachable(named.filter((one) => keys.some((key) => isWithin(key, plainKey(one)))));
+      for (const one of used) {
+        const its = !ran && !isElsewhere(one, top) && await commonDirOf(one, top);
+        if (its && isSame(its, common)) ran = true;
+      }
     }
     if (!ran) return null;
+    const { root } = await git.worktrees(top);
+    if (!isSame(root, top)) return null;
     const folder = known.add(root);
     admitted.add(folder);
     return { id: known.idOf(folder), path: folder };
@@ -252,10 +308,11 @@ function createChangedFolders({ sessions, tempFolder = '', git, access, known, w
     await access.mustAnswer(folder);
     try {
       const { root, changes } = await git.folderChanges(folder);
+      await mustBeOwn(folder, { read: root });
       const top = known.add(root);
       return { id: known.idOf(top), path: top, count: changes.length };
     } catch (err) {
-      if (!NO_REPOSITORY.test(err.message)) log.info?.(`[changes] a folder was not read: ${withoutFolders(err.message)}`);
+      if (err.code !== 'NOT_OWN' && !NO_REPOSITORY.test(err.message)) log.info?.(`[changes] a folder was not read: ${withoutFolders(err.message)}`);
       return null;
     }
   }

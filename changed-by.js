@@ -145,17 +145,22 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
 
   /**
    * The same for one folder of many, in the list of the page Changes: { by, ids }. Of the sessions of its repository
-   * only the `max` used last are read, and none that was last used before the oldest of these changes (sinceMs).
+   * only the `max` used last are read, and none that was last used before the oldest of these changes (sinceMs). What is
+   * left of `max` goes to sessions that run now, wherever they are. ids: whose next change can be one here.
    */
   async function whoChanged({ root, roots, head, files, sinceMs, max }) {
-    const recent = sessionsFor(null).filter((one) => one.modified >= sinceMs - 60000);
-    const { used } = sessionsNear(recent, roots, (name) => (process.platform === 'win32' ? path.resolve(name).toLowerCase() : path.resolve(name)), max);
+    const recent = sessionsFor(null).filter((one) => one.modified >= sinceMs - 60000).map((one) => ({ ...one, sure: false }));
+    const { used: near } = sessionsNear(recent, roots, (name) => (process.platform === 'win32' ? path.resolve(name).toLowerCase() : path.resolve(name)), max);
+    const [here, running] = [new Set(near.map(({ id }) => id)), new Set(runningIds())];
+    const others = recent.filter(({ id }) => running.has(id) && !here.has(id)).sort((a, b) => b.modified - a.modified);
+    const used = [...near, ...others.slice(0, max - near.length)];
     if (!used.length) return { by: [], ids: [] };
     const names = files.map((file) => ({ path: file.path, oldPath: file.oldPath || null }));
     const got = await sessionFiles.ask({ type: 'changed-by', root, roots, files: names, paths: [], sessions: used.map((one) => ({ ...one, sure: true })), again: true });
     if (got.error) throw new Error(got.error);
     const commits = await commitsOf({ roots: { root } }, head, names, got.by).catch(() => new Map());
-    return { by: sinceCommit(got.by, commits), ids: got.ids };
+    const by = sinceCommit(got.by, commits);
+    return { by, ids: [...new Set([...here, ...by.flatMap(([, list]) => list.map(({ sessionId }) => sessionId))])] };
   }
 
   /** The full paths of the files a session changed. */

@@ -942,7 +942,7 @@ test('the channel takes a folder of a project or of a session, and nothing else'
   let call;
   registerGitLandIpc({
     ipcMain: { handle: (name, act) => { assert.equal(name, 'git-land'); call = (...args) => act({ sender: { id: 1 } }, ...args); } }, log, worktrees,
-    projects: { attachedFolder: (id, folder) => { if (id !== 'p' || folder !== repo) throw new Error('not attached'); return { path: repo }; } },
+    projects: { attachedFolder: (id, folder) => { if (id !== 'p' || folder !== repo) throw new Error('not attached'); return { path: repo }; }, mustBeOnScreen: async () => {} },
     sessionFolders: () => [place],
   });
   const ofProject = await call('look', { projectId: 'p', folderPath: repo }, { branches: ['fix'] });

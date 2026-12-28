@@ -65,7 +65,7 @@ test('the preload passes the options on', () => {
 
 const saveBlock = cut('main.js', "ipcMain.handle('save-file-for-panel'", '// ── File Watching (for viewer panels)');
 
-async function save(filePath, content, { allowed = [], exists = true, base } = {}) {
+async function save(filePath, content, { allowed = [], exists = true, base, repo, onScreen } = {}) {
   const handlers = {};
   const written = [];
   const warned = [];
@@ -77,9 +77,9 @@ async function save(filePath, content, { allowed = [], exists = true, base } = {
     log: { warn: message => warned.push(message) },
     panelPaths: { allows: one => allowed.includes(one) },
     folderTold: { after: (handler) => handler },
-    folderAccess,
+    folderAccess, projects: { mustBeOnScreen: onScreen },
   } });
-  return { result: { ...await handlers['save-file-for-panel']({}, filePath, content, base) }, written, warned };
+  return { result: { ...await handlers['save-file-for-panel']({}, filePath, content, base, repo) }, written, warned };
 }
 
 test('a save to a path main never opened is refused and writes nothing', async () => {
@@ -88,6 +88,15 @@ test('a save to a path main never opened is refused and writes nothing', async (
   assert.match(result.error, /only files that it has opened/);
   assert.deepEqual(written, []);
   assert.equal(warned.length, 1);
+});
+
+test('a save from the changes of a folder is refused once Git answers for another folder, and for no other reason', async () => {
+  const more = { allowed: ['/resolved/work/a.md'], repo: { projectId: 'folder:/work', folderPath: '/work' } };
+  const asked = [];
+  const gone = await save('/work/a.md', 'x', { ...more, onScreen: async (...args) => { asked.push(args); throw Object.assign(new Error('its .git is missing'), { code: 'NOT_OWN' }); } });
+  assert.deepEqual([gone.result, gone.written, asked], [{ ok: false, error: 'its .git is missing' }, [], [['folder:/work', '/work']]]);
+  assert.equal((await save('/work/a.md', 'x', { ...more, onScreen: async () => {} })).written.length, 1);
+  assert.equal((await save('/work/a.md', 'x', { ...more, onScreen: async () => { throw new Error('This project is not there any more.'); } })).written.length, 1, 'what was typed is not lost over that');
 });
 
 test('a save to a file main opened writes the resolved path; one that is gone, or no text, does not', async () => {

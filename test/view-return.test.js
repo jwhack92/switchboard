@@ -12,7 +12,7 @@ const { ROOT, cut } = require('../test-support/source-cut');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
-const VIEWS = ['placeholder', 'terminal-area', 'terminal-header', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer', 'ask-viewer', 'folder-viewer', 'overview-viewer', 'project-viewer'];
+const VIEWS = ['placeholder', 'terminal-area', 'terminal-header', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer', 'ask-viewer', 'folder-viewer', 'overview-viewer', 'changes-viewer', 'project-viewer'];
 
 /** A page that shows `shown` (id: display); every other view is hidden. */
 function boot(shown, { active = null, open = active ? [active] : [], grid = false, task = null } = {}) {
@@ -113,13 +113,13 @@ test('a page with projects takes the keyboard again when Settings over it close,
   }
 });
 
-test('who went to the notes while Settings covered all projects gets the terminal beside them, and not the projects again', async () => {
-  for (const [page, after] of [[{ active: 'a' }, { 'terminal-area': '' }], [{}, { placeholder: '', 'terminal-area': '' }]]) {
-    const p = boot({ 'overview-viewer': 'flex' }, page);
+test('who went to the notes while Settings covered all projects or Changes gets the terminal beside them, and not that page again', async () => {
+  for (const [name, id] of [['ProjectsOverview', 'overview-viewer'], ['ChangesPage', 'changes-viewer']]) for (const [page, after] of [[{ active: 'a' }, { 'terminal-area': '' }], [{}, { placeholder: '', 'terminal-area': '' }]]) {
+    const p = boot({ [id]: 'flex' }, page);
     const at = (id) => p.page.getElementById(id);
-    p.window.ProjectsOverview = { isOpen: () => p.views()['overview-viewer'] === 'flex', showAgain: () => assert.fail('it changes the tab'), hide: () => p.set('overview-viewer', 'none') };
+    p.window[name] = { isOpen: () => p.views()[id] === 'flex', show: () => assert.fail('it changes the tab'), showAgain: () => assert.fail('it changes the tab'), hide: () => p.set(id, 'none') };
     Object.assign(p.ctx, {
-      ProjectsOverview: p.window.ProjectsOverview, planViewer: at('plan-viewer'), statsViewer: at('stats-viewer'), memoryViewer: at('memory-viewer'), settingsViewer: at('settings-viewer'), jsonlViewer: at('jsonl-viewer'),
+      [name]: p.window[name], planViewer: at('plan-viewer'), statsViewer: at('stats-viewer'), memoryViewer: at('memory-viewer'), settingsViewer: at('settings-viewer'), jsonlViewer: at('jsonl-viewer'),
       terminalArea: at('terminal-area'), placeholder: at('placeholder'), gridViewActive: false, openSessions: p.window._openSessions, activeSessionId: page.active || null,
     });
     vm.runInContext(cut('public/projects-view.js', 'function showPaneAfterProject() {', '/**\n * Re-render whatever project view'), p.ctx);
@@ -128,6 +128,26 @@ test('who went to the notes while Settings covered all projects gets the termina
     await p.close();
     assert.deepEqual([p.views(), p.focus], [after, [null]]);
   }
+});
+
+test('Settings over the page Changes put it away and bring it back, with what was written meanwhile', async () => {
+  const p = boot({ 'changes-viewer': 'flex' }, { active: 'a' });
+  p.ctx.activeTab = 'changes';
+  let drawn = 0;
+  p.window.ChangesPage = { isOpen: () => p.views()['changes-viewer'] === 'flex', hide: () => p.set('changes-viewer', 'none'), show: () => { drawn += 1; } };
+  p.window.keyboardSomewhere = () => { p.focus.push('somewhere'); };
+  await p.openSettings();
+  assert.deepEqual([p.views(), p.settingsShown()], [{}, true]);
+  await p.close();
+  assert.deepEqual([p.views(), drawn, p.focus], [{ 'changes-viewer': 'flex' }, 1, ['somewhere']]);
+  // The form that was left with something typed in it, by Back.
+  await p.openSettings();
+  p.set('settings-viewer', 'none');
+  p.set('changes-viewer', 'flex');
+  assert.equal(p.window.returnToSettings('global', undefined), true);
+  assert.deepEqual(p.views(), {});
+  await p.close();
+  assert.deepEqual(p.views(), { 'changes-viewer': 'flex' });
 });
 
 test('a session that ended behind Settings leaves the placeholder, a view that covered it stays', async () => {

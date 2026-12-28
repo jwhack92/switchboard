@@ -26,8 +26,10 @@
       projectPage: displayOf('project-viewer') !== 'none',
     });
     for (const [id, display] of Object.entries(views)) document.getElementById(id).style.display = display;
-    // The notes can have come beside them meanwhile. All projects stand only beside the sessions, and would take that list back.
-    if (window.ProjectsOverview?.isOpen() && activeTab !== 'sessions') showPaneAfterProject(); // projects-view.js
+    // The notes can have come beside them meanwhile. All projects stand only beside the sessions, and Changes beside
+    // its own list: each would take that list back.
+    if ((window.ProjectsOverview?.isOpen() && activeTab !== 'sessions') || (window.ChangesPage?.isOpen() && activeTab !== 'changes')) showPaneAfterProject(); // projects-view.js
+    else if (window.ChangesPage?.isOpen()) window.ChangesPage.show(); // with what was written meanwhile
     // The button that closed them is out of sight now, and would keep the keyboard.
     // They can close a moment later: the user may be in another field by then.
     if (displayOf('terminal-area') !== 'none') {
@@ -117,6 +119,7 @@
     window.AskPage?.hide();
     window.FolderPage?.hide();
     window.ProjectsOverview?.hide();
+    window.ChangesPage?.hide();
     settingsViewer.style.display = 'flex';
     // Which ones they are, for Back and Forward (view-history.js).
     window._settingsOf = { scope, projectPath };

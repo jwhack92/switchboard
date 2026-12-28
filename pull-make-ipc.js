@@ -69,7 +69,9 @@ function registerPullMakeIpc({ ipcMain, log, projects, cachedFolder, liveFolder,
     try {
       if (action === 'stop') { pulls.stop(event.sender.id, request); return { ok: true }; }
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
-      return { ok: true, ...await actions[action](folderOf(place), event, place, request) };
+      const folder = folderOf(place);
+      if (typeof place?.session !== 'string') await projects.mustBeOnScreen(place?.projectId, place?.folderPath);
+      return { ok: true, ...await actions[action](folder, event, place, request) };
     } catch (err) { return failure(action, err); }
   });
   ipcMain.handle('pull-log', async (_event, url) => {
