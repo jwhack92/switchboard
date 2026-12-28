@@ -6,7 +6,7 @@ What has to be installed is in the [README](../README.md#download).
 
 ```bash
 npm install        # also builds the native modules for Electron
-npm start          # bundles CodeMirror and Mermaid and starts the app
+npm start          # installs a released version if there is one (docs/upgrade.md), bundles CodeMirror and Mermaid, starts the app
 npm test           # unit tests
 npm run smoke      # starts the real app and checks the main things
 ```

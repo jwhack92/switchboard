@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '28 December 2026, 18:00', entries: [
+    { id: 'update-at-start', group: 'safety', text: 'Get new versions by themselves: npm start installs a released one before Switchboard opens.', where: 'A copy that runs from a source folder. Settings, Updates and data: Install a new version at each start', show: 'setting:sv-check-updates-btn', also: 'upgrade automatic autoupdate git pull merge latest' },
+  ] },
   { title: '28 December 2026, 12:30', entries: [
     { id: 'waits-for-you', group: 'sessions', text: 'See which resting sessions wait for you: a yellow You on the card, and how many of them beside the gear.', where: 'The Sessions list, Active, with Descriptions by Haiku on. A click on the number goes to the next one', also: 'turn step count idle time decide' },
   ] },

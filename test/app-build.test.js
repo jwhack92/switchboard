@@ -37,7 +37,7 @@ function put(root, files) {
 }
 
 /** A copy of the app in root: from source, or installed there. */
-function boot(root, { packaged = false, settings = {}, updater = null, env = {}, running = 0, exe = path.join(root, 'switchboard') } = {}) {
+function boot(root, { packaged = false, settings = {}, updater = null, env = {}, running = 0, exe = path.join(root, 'switchboard'), dataDir = null } = {}) {
   const app = Object.assign(new EventEmitter(), {
     isPackaged: packaged, getVersion: () => '1.2.3', getPath: () => exe, getAppPath: () => path.join(root, 'app.asar'),
     setAboutPanelOptions: (options) => { h.about = options; },
@@ -51,6 +51,7 @@ function boot(root, { packaged = false, settings = {}, updater = null, env = {},
     now: () => h.clock, getSetting: (key) => settings[key] ?? null, setSetting: (key, value) => { settings[key] = value; h.did.push('saved'); },
     loaded: () => [path.join(root, 'db.js'), path.join(root, 'node_modules', 'ws', 'index.js'), '/elsewhere/x.js'],
     running: () => running, windowOf: (id) => h.windows.get(id) || null, fs: countedFs, statProgram: countedFs.stat,
+    dataDir, installsUpdates: () => settings.on,
   });
   h.window = (id) => {
     const win = Object.assign(new EventEmitter(), {
@@ -275,4 +276,76 @@ test('app-build: a downloaded update is installed by its own restart', (t) => {
   updater.emit('update-downloaded', {});
   h.build.restart();
   assert.deepEqual(h.did, ['install']);
+});
+
+// ---- what the start did (scripts/update-at-start.js) ----
+
+const NEXT = 'f'.repeat(40);
+/** A copy from source, on ID, with a data folder that has this note. */
+function withNote(t, note, more = {}) {
+  const [root, dataDir] = [source(t), folder(t)];
+  const file = path.join(dataDir, 'update-note.json');
+  if (note) fs.writeFileSync(file, typeof note === 'string' ? note : JSON.stringify({ from: ID, to: NEXT, detail: '', atMs: 1, ...note }));
+  return { root, dataDir, file, h: boot(root, { dataDir, settings: {}, ...more }) };
+}
+
+test('app-build: the note of the start goes to one page, once, and is gone then', async (t) => {
+  const { h, root, file } = withNote(t, { kind: 'updated', from: NEXT, to: ID });
+  await h.build.start({ watch: false });
+  assert.ok(fs.existsSync(file), 'nobody has shown it yet');
+  assert.deepEqual(await Promise.all([h.build.takeUpdateNote(), h.build.takeUpdateNote()]), [{ kind: 'updated', detail: '', folder: root }, null]);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(await h.build.takeUpdateNote(), null, 'the page was loaded again');
+});
+
+test('app-build: the same trouble with the same version is told once, and again when it is another', async (t) => {
+  const note = { kind: 'changed', detail: 'a.js was changed here' };
+  const { h, root, dataDir, file } = withNote(t, note);
+  assert.equal((await h.build.takeUpdateNote()).kind, 'changed');
+  const again = async (more) => {
+    fs.writeFileSync(file, JSON.stringify({ from: ID, to: NEXT, atMs: 2, ...note, ...more }));
+    const told = await boot(root, { dataDir, settings: h.settings }).build.takeUpdateNote();
+    assert.equal(fs.existsSync(file), false);
+    return told && told.detail;
+  };
+  assert.equal(await again({}), null);
+  assert.equal(await again({ detail: 'b.js was changed here' }), 'b.js was changed here');
+  assert.equal(await again({ detail: 'b.js was changed here', to: 'e'.repeat(40) }), 'b.js was changed here');
+  assert.equal(await again({ detail: 'b.js was changed here', to: 'e'.repeat(40) }), null);
+});
+
+test('app-build: a note about another version than the one that runs, or one that is broken, is not shown', async (t) => {
+  for (const note of [{ kind: 'updated' }, { kind: 'packages', from: NEXT, to: ID }, { kind: 'other' }, { kind: 'changed', detail: 7 }, '{ broken', 'null']) {
+    const { h, file } = withNote(t, note);
+    assert.equal(await h.build.takeUpdateNote(), null, JSON.stringify(note));
+    assert.equal(fs.existsSync(file), false);
+  }
+  assert.equal(await withNote(t, null).h.build.takeUpdateNote(), null);
+});
+
+test('app-build: the setting is written where the start reads it, at each start of a source folder and when it changes', async (t) => {
+  const { h, root, dataDir } = withNote(t, null, { settings: { on: true } });
+  const { isTurnedOff } = require('../scripts/update-at-start');
+  assert.equal(h.build.state(1).updatesAtStart, true);
+  await h.build.start({ watch: false });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'update-at-start.json'), 'utf8')), { on: true, root });
+  assert.equal(isTurnedOff(dataDir), false);
+  h.settings.on = false;
+  h.build.keepUpdateSetting();
+  assert.equal(isTurnedOff(dataDir), true);
+
+  fs.writeFileSync(path.join(dataDir, 'update-at-start.json'), '{ "on": false }'); // by hand, as the app did not open
+  const later = boot(root, { dataDir });
+  later.settings.global = { cardTexts: false };
+  await later.start({ watch: false });
+  assert.deepEqual(later.settings.global, { cardTexts: false, updateAtStart: false });
+
+  const elsewhere = folder(t);
+  const other = boot(installed(t), { packaged: true, dataDir: elsewhere });
+  await other.build.start({ watch: false });
+  assert.deepEqual([other.build.state(1).updatesAtStart, fs.readdirSync(elsewhere)], [false, []], 'an installed app has its own updates');
+  const tree = path.join(folder(t), 'tree');
+  put(tree, { 'main.js': 'x', '.git': 'gitdir: elsewhere' });
+  assert.equal(boot(tree, { dataDir: elsewhere }).build.state(1).updatesAtStart, false, 'nor does a worktree look');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'), /'updateAtStart' in now\) appBuild\.keepUpdateSetting\(\)/);
 });

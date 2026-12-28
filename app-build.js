@@ -15,16 +15,24 @@
 // app. It then goes on with the old program and reads new files beside it. That
 // is looked for when a window comes to the front, not in between, and one window
 // says so once. Nothing restarts by itself.
+//
+// In a source folder "npm start" looks for a released version before the app starts
+// (scripts/update-at-start.js). What came of it is in a note, which one window shows
+// once; the setting that turns it off is a file beside it, since that script has no
+// database.
 
-const fsp = require('fs').promises;
+const { promises: fsp, readFileSync, statSync } = require('fs');
 const os = require('os');
 const path = require('path');
 const { createHash } = require('crypto');
+const { writeWhole } = require('./write-whole');
 
 const COPIES_KEY = 'programCopies';
 const LOOK_EVERY_MS = 60 * 1000;
 const SETTLED_MS = 10 * 1000; // a file that changed later than this may still be being written
 const RESTART_WITHIN_MS = 2 * 60 * 1000;
+const TOLD_KEY = 'updateTold';
+const NOTE_KINDS = ['updated', 'packages', 'changed', 'failed', 'half'];
 
 /** A copy with a data folder of its own runs beside the usual one (SWITCHBOARD_DATA_DIR, main.js). */
 const isSecondCopy = (env = process.env, home = os.homedir()) =>
@@ -51,6 +59,11 @@ async function readCommit(root, fs = fsp) {
   }
 }
 
+/** A worktree has a file there, and its own data. */
+function isCheckout(root) {
+  try { return statSync(path.join(root, '.git')).isDirectory(); } catch { return false; }
+}
+
 /** The program file of an installed app. An AppImage shows its content at a place that is another one at each start. */
 function installedProgram({ exe, env }) {
   const inImage = env.APPIMAGE && env.APPDIR && !path.relative(env.APPDIR, exe).startsWith('..');
@@ -65,9 +78,11 @@ function installedProgram({ exe, env }) {
  *   running  () => how many sessions a restart would end
  *   env, home  where SWITCHBOARD_DATA_DIR and the usual data folder are read from
  *   windowOf (id) => a window of the app that is still open, or null
+ *   dataDir  where the note of the start is, and its setting
+ *   installsUpdates  () => that setting
  */
 function createAppBuild({
-  app, log, root, getSetting, setSetting, updater = null, loaded, running, windowOf,
+  app, log, root, getSetting, setSetting, updater = null, loaded, running, windowOf, dataDir = null, installsUpdates = () => true,
   env = process.env, args = process.argv, now = Date.now, platform = process.platform, home = os.homedir(),
   fs = fsp, statProgram = require('original-fs').promises.stat, // fs shows app.asar as a folder
 }) {
@@ -179,6 +194,58 @@ function createAppBuild({
     }
   }
 
+  // ---- what the start did ----
+
+  const updatesAtStart = fromSource && !!dataDir && isCheckout(root);
+
+  const updateSetting = dataDir && path.join(dataDir, 'update-at-start.json');
+
+  /** "on": false that is in the file and not in the settings was written by hand, when the app did not open. */
+  function readUpdateSetting() {
+    if (!updatesAtStart || installsUpdates() === false) return;
+    let isOff = false;
+    try { isOff = JSON.parse(readFileSync(updateSetting, 'utf8').replace(/^\ufeff/, '')).on === false; } catch { /* not there yet */ }
+    if (isOff) setSetting('global', { ...getSetting('global'), updateAtStart: false });
+  }
+
+  /** For scripts/update-at-start.js, at each start and when the setting is changed. */
+  function keepUpdateSetting() {
+    if (!updatesAtStart) return;
+    try {
+      writeWhole(updateSetting, `${JSON.stringify({ on: installsUpdates() !== false, root })}\n`);
+    } catch (err) { log.warn('[build] the setting for the start could not be written:', err.message); }
+  }
+
+  /** The note, or null when there is none, or it is of a version that is not here any more, or its trouble was told before. */
+  async function readUpdateNote() {
+    if (!updatesAtStart) return null;
+    const file = path.join(dataDir, 'update-note.json');
+    let text;
+    try { text = await fs.readFile(file, 'utf8'); } catch { return null; }
+    const drop = () => fs.unlink(file).catch((err) => log.warn('[build] the note of the start could not be taken away:', err.message));
+    let note = null;
+    try { note = JSON.parse(text); } catch { /* not one of ours */ }
+    const { kind, from, to, detail } = note || {};
+    const isWhole = NOTE_KINDS.includes(kind) && [from, to, detail].every((one) => typeof one === 'string');
+    const here = await readCommit(root, fs);
+    if (!isWhole || !(kind === 'updated' ? to : from).startsWith(here)) { await drop(); return null; }
+    log.info(`[build] the start: ${kind}, ${from.slice(0, 7)} to ${to.slice(0, 7)}. ${detail}`);
+    const trouble = kind === 'updated' ? null : [kind, to, detail].join('\n');
+    if (trouble && getSetting(TOLD_KEY) === trouble) { await drop(); return null; }
+    return { note: { kind, detail, folder: root }, async told() { await drop(); if (trouble) setSetting(TOLD_KEY, trouble); } };
+  }
+
+  let updateNote; // a promise: read once
+  /** For the first page that asks, once. */
+  async function takeUpdateNote() {
+    const reading = updateNote || readUpdateNote();
+    updateNote = Promise.resolve(null); // before the wait: a second window can ask meanwhile
+    const found = await reading;
+    if (!found) return null;
+    await found.told();
+    return found.note;
+  }
+
   // ---- the restart ----
 
   let updateReady = false;
@@ -202,6 +269,9 @@ function createAppBuild({
 
   /** After the app is ready. watch false: something else restarts it when a file changes. */
   async function start({ watch = true } = {}) {
+    readUpdateSetting();
+    keepUpdateSetting();
+    updateNote ||= readUpdateNote();
     if (watch) {
       app.on('browser-window-focus', (_event, win) => look(win));
       rememberFiles().catch((err) => log.warn('[build] could not read the program on disk:', err.message));
@@ -218,9 +288,9 @@ function createAppBuild({
   }
 
   return {
-    title, start, look, restart,
+    title, start, look, restart, keepUpdateSetting, takeUpdateNote,
     /** For a page. notice: this window is the one that shows it, also after a reload. */
-    state: (windowId) => ({ version, where: where(), changed, notice: changed && !answered && shownIn === windowId, running: running() }),
+    state: (windowId) => ({ version, where: where(), changed, notice: changed && !answered && shownIn === windowId, running: running(), updatesAtStart }),
     later() { answered = true; },
   };
 }
