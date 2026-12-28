@@ -4,6 +4,7 @@
 //
 //   CardTexts.show(ids)     these have a card on screen now, [] when none can be seen
 //   CardTexts.of(id)        { where, now, next, isYours, atMs }, or null. isYours: next is for the user to do
+//   CardTexts.seen(id)      the user went to it: its step does not call any more, in no window
 //   CardTexts.onChange      called with the id of a session whose text is new, set by active-top.js
 //
 // Without the calls of main, or with the setting turned off, there is no text for any.
@@ -60,6 +61,13 @@
     void ask(JSON.parse(shown));
   });
 
-  const api = { show, of: (id) => texts.get(id) || null, onChange: (_id) => {} };
+  /** Main has the word, also for a text that is being written; here it goes at once. */
+  function seen(id) {
+    const text = texts.get(id);
+    if (text?.isYours) { texts.set(id, { ...text, isYours: false }); api.onChange(id); }
+    window.api?.cardTextSeen?.(id);
+  }
+
+  const api = { show, seen, of: (id) => texts.get(id) || null, onChange: (_id) => {} };
   window.CardTexts = api;
 })();

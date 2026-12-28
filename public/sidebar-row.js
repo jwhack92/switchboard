@@ -94,12 +94,12 @@ function paintCountLine() {
   const totals = ['Sessions', all, totalsText()].join('\n');
   const tab = document.querySelector('.sidebar-tab[data-tab="sessions"]');
   if (tab && tab.title !== totals) tab.title = totals;
-  // Each is a button that goes to the next session in it (sidebar-layout.js).
+  // Each is a button that opens the next session in it (sidebar-layout.js).
   const buttons = parts.filter(({ key }) => SessionState.isAlarm(key) || key === 'yours').map(({ key, text }) => {
     const el = document.createElement('button');
     el.type = 'button';
     el.dataset.part = key;
-    el.title = `${text}. Show the next one in the list` + (key === 'attention' && AppKeys.label('next-waiting') ? `. ${AppKeys.label('next-waiting')} opens it` : '');
+    el.title = `${text}. Open the next one` + (key === 'attention' && AppKeys.label('next-waiting') ? ` (${AppKeys.label('next-waiting')})` : '');
     // Where there is no room for the words the number stands alone (active-top.css).
     const [, n, words] = /^(\d+)(.*)$/.exec(text);
     const rest = document.createElement('span');

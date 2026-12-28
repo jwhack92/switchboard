@@ -581,6 +581,8 @@ contextBridge.exposeInMainWorld('api', {
   sessionNow: (sessionId) => ipcRenderer.invoke('session-now', sessionId),
   // The sessions with a card on this page now, [] when it is hidden: { ok, texts: { [id]: { where, now, next, atMs } }, isOn } (card-texts.js).
   cardTexts: (sessionIds) => ipcRenderer.invoke('card-texts', sessionIds),
+  // The user went to this session.
+  cardTextSeen: (sessionId) => ipcRenderer.send('card-text-seen', sessionId),
   // A new one: { sessionId, where, now, next, atMs }.
   onCardText: (callback) => ipcRenderer.on('card-text', (_event, text) => callback(text)),
   // Where a folder stands, for its page (folder-texts.js). of: { folder, name, ids }, ids: its sessions, the one used last first.

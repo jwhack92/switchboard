@@ -57,6 +57,7 @@ let activeSessionId = sessionStorage.getItem('activeSessionId') || null;
 function setActiveSession(id) {
   activeSessionId = id;
   if (id && typeof SessionRecent !== 'undefined') SessionRecent.note(id);
+  if (id) window.CardTexts?.seen(id);
   if (typeof showWindowTitle === 'function') showWindowTitle();
   window.ListViews?.screenChanged();
   window.ListStays?.screenChanged();

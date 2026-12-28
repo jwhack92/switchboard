@@ -24,7 +24,7 @@ const RULES = [
   `where: one or two short sentences, at most ${WORDS.where} words in all: what is reached so far, and what is under way. The result first, not how it was done.`,
   `now: what is being worked on at this moment, at most ${WORDS.now} words, without a full stop. Empty when the turn is over.`,
   `next: what comes after that, or what the session waits for from the reader, at most ${WORDS.next} words, without a full stop, for example: Your choice of card design. Empty when the text does not say it, and when the assistant only asks what to work on or offers more help.`,
-  'who: the word reader when next is something the reader has to decide, answer, look at or do. The word assistant when the assistant can go on with it alone. Empty when next is empty.',
+  'who: the word reader only when the work cannot go on before the reader has decided, answered, approved or done something that nobody else can do. The word assistant when the assistant can go on with it alone. The word nobody when next is only an offer or a suggestion: to try something, to have a look, to report what is wrong, or to say what comes after. Empty when next is empty.',
   'Use plain words the reader would use for the matter itself. Leave out tool calls, commands, file names, ids, numbers of versions and commits, and words such as agent, workflow, branch, commit or token, unless the reader used them in a message.',
   'Do not begin with the words The session, Claude or The user, and do not repeat the title.',
   'The newest words count most: what was planned earlier and is done by now is reached. Pass over lines that only say that something was looked at or is still running, and take the matter from the words before them.',
