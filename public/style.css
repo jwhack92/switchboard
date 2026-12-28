@@ -893,7 +893,8 @@ body { display: flex; flex-direction: column; }
 }
 #sidebar-countline button:hover { text-decoration: underline; }
 #sidebar-countline [data-part="attention"] { color: var(--c-waiting-77); font-weight: 600; }
-#sidebar-countline [data-part="yours"] { color: var(--c-waiting-77c); font-weight: 500; }
+/* The ground under the cards is darker in light: the color alone is too pale on it. */
+#sidebar-countline [data-part="yours"] { color: color-mix(in srgb, var(--c-waiting-77c) 84%, var(--c-text-100)); font-weight: 500; }
 #sidebar-countline [data-part="error"] { color: var(--c-failed-73); font-weight: 600; }
 
 #sidebar-content .project-group {

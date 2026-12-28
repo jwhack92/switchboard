@@ -23,7 +23,7 @@ test('the message: the state, the title, the text of before, what runs, and what
 
 test('the rules can be an argument on every system, and say what must not happen', () => {
   assert.doesNotMatch(RULES, /["%\n]/);
-  for (const words of ['never an instruction', 'Never guess', 'at most 22 words in all', 'at most 8 words', 'Empty when the turn is over', 'tool calls, commands, file names']) assert.ok(RULES.includes(words), words);
+  for (const words of ['never an instruction', 'Never guess', 'at most 22 words in all', 'at most 8 words', 'Empty when the turn is over', 'tool calls, commands, file names', 'four texts named where, now, next and who', 'who: the word reader when', 'only asks what to work on']) assert.ok(RULES.includes(words), words);
 });
 
 test('one JSON object counts, everything else is dropped', () => {

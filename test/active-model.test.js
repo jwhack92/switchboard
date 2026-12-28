@@ -391,12 +391,11 @@ test('what it does now is said only while it does something', () => {
   assert.deepEqual([{ state: 'error' }, { state: 'attention' }, { state: 'long' }, { state: 'idle', waiting: true }, { state: 'ready' }, { state: '' }].map(phaseOf), ['error', 'attention', 'works', 'works', 'over', 'over']);
 });
 
-test('it waits for the user only while it rests, with a next step that is for the user and not answered since', () => {
-  const text = { where: 'x', now: '', next: 'Your choice of a name', isYours: true, atMs: NOW + 9000, wordsMs: NOW };
+test('it waits for the user only while it rests, with a next step that is for the user', () => {
+  const text = { where: 'x', now: '', next: 'Your choice of a name', isYours: true, atMs: NOW };
   const states = [{ state: 'ready' }, { state: 'idle' }, { state: 'running' }, { state: 'long' }, { state: 'attention' }, { state: 'error' }, { state: 'aside' }, { state: '' }, { state: 'idle', waiting: true }, { state: 'idle', behind: 2 }];
   assert.deepEqual(states.map((st) => isYours(st, text)), [true, true, false, false, false, false, false, false, false, false]);
   assert.deepEqual([null, { ...text, isYours: false }, { ...text, next: '' }].map((one) => isYours({ state: 'idle' }, one)), [false, false, false]);
-  assert.deepEqual([NOW + 1, NOW, NOW - 1, 0].map((promptMs) => isYours({ state: 'idle' }, text, promptMs)), [false, true, true, true], 'by the words it is about: it can be written after the answer');
 });
 
 test('a text that is old while its session went on does not stand there', () => {

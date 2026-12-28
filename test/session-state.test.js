@@ -125,6 +125,7 @@ test('countLine: which need the user, which work, which are done; zero parts lef
   assert.equal(line.parts.map((p) => p.text).join(' · '), line.text);
   assert.equal(S.countLine([counted('error'), counted('error', { workflows: flows(1) })]).text, '2 errors');
   assert.equal(S.countLine([counted('attention'), counted('attention')]).text, '2 need you');
+  assert.deepEqual(S.countLine([{ state: 'yours' }, { state: 'yours' }, counted('running'), counted('idle')]).parts.map((part) => [part.key, part.text]), [['running', '1 working'], ['yours', '2 waiting for you']]);
   assert.deepEqual(S.countLine([]), { parts: [], text: 'Nothing running', all: 'Nothing running' });
   assert.equal(S.countLine([counted('idle'), counted('aside')]).text, '1 idle · 1 set aside', 'with nothing else to say, what there is');
   assert.equal(S.countLine([counted('')]).text, 'Nothing running');
