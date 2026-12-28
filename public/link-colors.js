@@ -11,7 +11,11 @@
 //
 // The text in the buffer stays as it is: the color is a decoration of xterm over some cells.
 // A program writes the same rows again and again. So after each write a mark goes when its row
-// says something else, and a row that was asked before gets its marks at once.
+// says something else, and a row that was asked before gets its marks at once. A name that still
+// stands in its place stays blue while the rest of its row changes, as beside a clock.
+//
+// What Claude Code runs, and what that prints, is not colored: it changes all the time while it
+// works, and the blue came and went with it. A click opens the names there all the same.
 //
 // Loaded after cut-rows.js and before terminal-manager.js.
 
@@ -26,6 +30,26 @@
   const MOST_KNOWN = 400;    // rows
   const MAYBE = /[\\/]|\.[a-z_]|README|LICENSE|Makefile|Dockerfile|CHANGELOG/i;
   const GRAY = 24;           // how far the parts of a color without one can lie apart
+
+  const CALL = /^(?:[\u25cf\u23fa]| ) [A-Z][\w-]*(?: - [^(]{1,60})?\(/; // "\u25cf Bash(", and while its dot blinks
+  const PRINTED = /^[\s\u2502]*\u23bf/;
+  const DEEP = 5;            // cells before a row that goes on with what is above it
+  const MOST_UP = 200;       // rows
+  const MOST_DOWN = 12;
+
+  /** Whether a row, from 0, is of a tool call or of what it printed. textOf: a row's text. */
+  function isOfTool(textOf, line) {
+    const goesOn = (text) => !PRINTED.test(text) && !/^.{0,4}\S/.test(text);
+    let at = line;
+    while (at > 0 && line - at < MOST_UP && goesOn(textOf(at))) at--;
+    if (CALL.test(textOf(at))) return true;
+    for (let down = 0; down < MOST_DOWN; down++) {
+      const text = textOf(at + down);
+      if (PRINTED.test(text)) return true;
+      if (!text || (down && /^[\u25cf\u23fa]/.test(text))) return false;
+    }
+    return false;
+  }
 
   const isGray = (rgb) => {
     const parts = [rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255];
@@ -77,7 +101,7 @@
   function attach(terminal, { provider, color, element, keepMs = KEEP_MS, Observer = typeof IntersectionObserver === 'function' ? IntersectionObserver : null }) {
     const known = new Map(); // a row with the one above and below -> { parts: [{ from, to }], at }
     const last = new Map();  // the row alone -> the parts it had last: until it is asked where it stands now
-    let marks = [];          // { line, text, color, key, decorations }
+    let marks = [];          // { line, text, color, key, words, decorations }
     let isSeen = !Observer;
     let isOver = false;
     let isAsking = false;
@@ -89,8 +113,13 @@
 
     const active = () => terminal.buffer.active;
     const textAt = (y) => active().getLine(y - 1)?.translateToString(true) || '';
+    const rowText = (line) => textAt(line + 1);
     /** A name can go over two rows, so what a row says depends on those beside it. */
     const placeOf = (y) => `${textAt(y - 1)}\n${textAt(y)}\n${textAt(y + 1)}`;
+
+    /** Some cells of a line with the ones beside them: a longer name is another one. */
+    const wordsAt = (line, { x, width }) => active().getLine(line)?.translateToString(false, Math.max(0, x - 1), x + width + 1);
+    const stands = ({ line, words }) => words.every((one) => wordsAt(line, one) === one.text);
 
     const drop = (mark) => { for (const decoration of mark.decorations) decoration?.dispose(); };
     function dropAll() { marks.forEach(drop); marks = []; }
@@ -104,7 +133,9 @@
       const kept = new Map();
       for (const mark of marks) {
         const { line } = mark;
-        if (line >= top && line < top + terminal.rows && mark.color === now && mark.text === textAt(line + 1)) kept.set(line, mark);
+        const text = textAt(line + 1);
+        const isHere = line >= top && line < top + terminal.rows && mark.color === now;
+        if (isHere && (mark.text === text || (!last.has(text) && stands(mark)))) kept.set(line, Object.assign(mark, { text }));
         else drop(mark);
       }
       const cell = buffer.getNullCell();
@@ -114,14 +145,15 @@
         const text = has?.text ?? textAt(line + 1);
         if (!last.has(text)) continue;
         const parts = known.get(placeOf(line + 1))?.parts || last.get(text);
-        const wanted = parts.flatMap(({ from, to }) => plainParts(buffer.getLine(line), from, to, cell));
+        const wanted = isOfTool(rowText, line) ? [] : parts.flatMap(({ from, to }) => plainParts(buffer.getLine(line), from, to, cell));
         const key = JSON.stringify(wanted);
         if (has?.key === key) continue;
         if (has) { drop(has); kept.delete(line); }
         if (!wanted.length) continue;
         // Below the selection and a found text, which have colors of their own.
         const decorations = wanted.map(({ x, width }) => terminal.registerDecoration({ marker: markerAt(line), x, width, layer: 'bottom', foregroundColor: now }));
-        kept.set(line, { line, text, color: now, key, decorations });
+        const words = wanted.map((one) => ({ ...one, text: wordsAt(line, one) }));
+        kept.set(line, { line, text, color: now, key, words, decorations });
       }
       marks = [...kept.values()];
     }
@@ -139,11 +171,12 @@
         const place = placeOf(y);
         const before = known.get(place);
         // The first half of a name over two rows can look like plain words.
-        if (!textAt(y) || !MAYBE.test(place) || (before && Date.now() - before.at < keepMs)) continue;
-        let links = [];
-        await provider.provideLinks(y, (list) => { links = list || []; });
+        if (!textAt(y) || !MAYBE.test(place) || (before && Date.now() - before.at < keepMs) || isOfTool(rowText, y - 1)) continue;
+        let links = null;
+        await provider.provideLinks(y, (list) => { links = list; });
         if (isOver) return;
         if (placeOf(y) !== place) continue; // written over meanwhile: the write asks anew
+        if (!links) { isDue = true; continue; } // a row further off was
         const parts = new Map();
         for (const { range } of links) {
           const part = partIn(terminal, y, range);
