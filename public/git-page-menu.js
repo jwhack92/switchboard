@@ -39,22 +39,22 @@
 
   /** The view of the Git tab that can be seen, or null: { name, project }. */
   function onScreen() {
-    const page = document.getElementById('git-workspace-view');
-    const project = page?.getClientRects().length ? selectedProject() : null;
-    return project && projectTab(project) === 'git' ? { name: projectGitView(project), project } : null;
+    const project = gitPageView()?.getClientRects().length ? gitPageProject() : null;
+    return project ? { name: projectGitView(project), project } : null;
   }
 
   function readAgain({ name, project }) {
-    if (name === 'history') refreshProjectHistory();
+    if (root.ChangesPage?.isOpen()) root.ChangesPage.refresh(); // that folder, and the list
+    else if (name === 'history') refreshProjectHistory();
     else if (name === 'worktrees') GitWorktrees.changed();
-    else readGitChangesAgain(project, rememberFocus(document.getElementById('git-workspace-view')));
+    else readGitChangesAgain(project, rememberFocus(gitPageView()));
   }
 
   function actions() {
     const view = onScreen();
     if (!view) return [];
     const state = view.name === 'worktrees' ? GitWorktrees.fetchState() : view.name === 'changes' ? root.BranchBehind?.fetchState() : null;
-    const list = [{ id: 'git-refresh', name: 'Refresh the Git tab', also: 'read again reload changes history worktrees', shortcut: 'F5', run: () => readAgain(view) }];
+    const list = [{ id: 'git-refresh', name: root.ChangesPage?.isOpen() ? 'Refresh the changes' : 'Refresh the Git tab', also: 'read again reload changes history worktrees', shortcut: 'F5', run: () => readAgain(view) }];
     if (canFetch(state)) list.push({ id: 'git-fetch', name: state.isBusy ? 'Stop fetching' : 'Fetch from origin', also: 'git update remote pull', run: state.run });
     if (view.name === 'worktrees' && GitWorktrees.canCleanUp()) list.push({ id: 'git-clean-up', name: 'Clean up worktrees…', also: 'remove merged old', run: GitWorktrees.cleanUp });
     return list;
@@ -69,7 +69,7 @@
     if (e.key !== 'F5' || e.defaultPrevented || e.repeat || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
     const at = document.activeElement;
     // An editor over the page, a dialog and the list of sessions are not this page.
-    if (isDialogOpen() || (at && at !== document.body && !at.closest('#project-viewer')) || at?.closest('.cm-editor')) return;
+    if (isDialogOpen() || (at && at !== document.body && !at.closest('#project-viewer, #changes-viewer, #changes-content')) || at?.closest('.cm-editor')) return;
     const view = onScreen();
     if (!view) return;
     e.preventDefault();

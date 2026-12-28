@@ -49,6 +49,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
+const knownFolders = require('./known-folders');
 const gitReviewed = require('./git-reviewed');
 const gitStage = require('./git-stage');
 const folderAccess = require('./folder-access');
@@ -2192,11 +2193,24 @@ async function folderGitBranch(folderPath) {
   return { git: false };
 }
 
+/**
+ * The folders whose Git a page may ask for by this id: those attached to a project, or the one
+ * folder of the page Changes, which is in no project (known-folders.js). Throws for any other id.
+ */
+function foldersOf(projectId) {
+  if (knownFolders.isFolderId(projectId)) {
+    const folder = knownFolders.pathOf(projectId);
+    if (!folder) throw new Error('This folder is not known from a session. Open the page Changes again.');
+    return [{ path: folder, mode: 'in-place', sourcePath: null }];
+  }
+  if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
+  return db.listProjectFolders(projectId);
+}
+
 /** { ok, byPath: { [folderPath]: folderGitInfo(folderPath) } } for every folder of a project. */
 async function folderGitStatus(projectId, { force = false } = {}) {
-  if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
   const byPath = {};
-  await Promise.all(db.listProjectFolders(projectId).map(async (folder) => {
+  await Promise.all(foldersOf(projectId).map(async (folder) => {
     byPath[folder.path] = await folderGitInfo(folder.path, { force });
   }));
   return { ok: true, byPath };
@@ -2217,8 +2231,7 @@ async function folderSnapshot(folderPath) {
  * a project at a time: every change of its sessions asks for this again (shared-read.js).
  */
 const projectGitInfo = require('./shared-read').createSharedRead(async (projectId) => {
-  if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
-  const folders = db.listProjectFolders(projectId);
+  const folders = foldersOf(projectId);
   const repositories = await Promise.all(folders.map(async (folder) => ({
     path: folder.path,
     mode: folder.mode || 'in-place',
@@ -2235,8 +2248,7 @@ const projectGitInfo = require('./shared-read').createSharedRead(async (projectI
 
 /** The project's row for a folder attached to it. Throws for any other folder. */
 function attachedFolder(projectId, folderPath) {
-  if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
-  const folder = db.listProjectFolders(projectId).find(item => item.path === folderPath);
+  const folder = foldersOf(projectId).find(item => item.path === folderPath);
   if (!folder) throw new Error('This repository is not attached to the project any more.');
   return folder;
 }

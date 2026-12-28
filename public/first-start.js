@@ -171,7 +171,7 @@ function firstStartWords(place, now) {
 
   /** The page behind everything, for the tab that is open. Called when a tab opens and when a list was read. */
   function show() {
-    const place = activeTab === 'stats' ? 'sessions' : activeTab === 'memory' && noteKindShown() === 'plan' ? 'plans' : activeTab;
+    const place = activeTab === 'stats' || activeTab === 'changes' ? 'sessions' : activeTab === 'memory' && noteKindShown() === 'plan' ? 'plans' : activeTab;
     fill(placeholder, firstStartWords(place, now()));
     window.StartBox.refresh();
     const grid = document.getElementById('grid-empty');

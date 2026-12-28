@@ -110,10 +110,23 @@ function renderGitFolderTab(project, body, className, render) {
   render(project, body, chosen);
 }
 
+/** The project whose Git page is on screen: one made by hand, or the folder of the page Changes (changes-page.js). Or null. */
+function gitPageProject() {
+  if (globalThis.ChangesPage?.isOpen()) return ChangesPage.project();
+  const project = selectedProject();
+  return project && projectTab(project) === 'git' ? project : null;
+}
+
+/** The element its view is in. */
+const gitPageView = () => (globalThis.ChangesPage?.isOpen() ? ChangesPage.view() : document.getElementById('git-workspace-view'));
+
+/** Whether the Changes view of this project is what somebody looks at. */
+const isGitChangesOf = (project) => gitPageProject()?.id === project.id && projectGitView(project) === 'changes';
+
 /** Behind the "⋯" of the Changes view, also of one without changes. */
 const gitPageItems = (project) => [
   window.GitPageMenu?.fetch(window.BranchBehind?.fetchState()),
-  window.GitPageMenu?.refresh(() => readGitChangesAgain(project, rememberFocus(document.getElementById('git-workspace-view')))),
+  window.GitPageMenu?.refresh(() => readGitChangesAgain(project, rememberFocus(gitPageView()))),
 ].filter(Boolean);
 
 /** The full path of a file of the repository, as the system writes it. */
@@ -234,7 +247,7 @@ function gitLatestHtml(repo, latest) {
 
 /** Add an untracked file to .gitignore, then read the list again. */
 async function addGitIgnore(project, repo, change) {
-  const back = rememberFocus(document.getElementById('git-workspace-view'));
+  const back = rememberFocus(gitPageView());
   let error;
   try {
     const result = await window.api.projectGitIgnore(project.id, repo.path, change.path);
@@ -249,8 +262,8 @@ async function addGitIgnore(project, repo, change) {
 /** Draws the Changes view with what is known and reads the list again, if it is still on screen. */
 function readGitChangesAgain(project, back) {
   // The page may have been built again meanwhile: refresh the one on screen.
-  const body = document.getElementById('git-workspace-view');
-  if (body && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
+  const body = gitPageView();
+  if (body && isGitChangesOf(project)) {
     renderProjectGitTab(project, body, back);
   }
 }
@@ -261,10 +274,11 @@ function readGitChangesAgain(project, back) {
  * question is still open whose answer would come after this one, all is.
  */
 function showGitChanges(project, repoPath, changes, now = null) {
-  const view = document.getElementById('git-workspace-view');
+  const view = gitPageView();
   const back = rememberFocus(view);
   const state = gitTabState(project.id);
   const at = state.repositories ? state.repositories.findIndex(item => item.path === repoPath) : -1;
+  globalThis.ChangesPage?.told(project.id, changes);
   state.changedAt = state.request; // what was asked up to now can be of before the change
   if (at < 0 || !now || state.reading) {
     if (at >= 0) state.repositories[at].changes = changes;
@@ -278,7 +292,7 @@ function showGitChanges(project, repoPath, changes, now = null) {
 
 /** Draws what is known now into the Changes view, if that is what somebody looks at. */
 function paintGitAgain(project, state, body, back) {
-  if (!body.isConnected || selectedProject()?.id !== project.id || projectTab(project) !== 'git' || projectGitView(project) !== 'changes') return;
+  if (!body.isConnected || !isGitChangesOf(project)) return;
   // At every change of a session, while somebody reads. The diffs hold
   // their own place (git-changes-view.js).
   const top = body.scrollTop;
@@ -378,7 +392,7 @@ function paintNoGitFolder(project, body) {
 /** Why a folder shows no changes. */
 function gitFolderProblem(repo) {
   if (repo.problem) return gitEmptyState('This folder cannot be used', repo.problem);
-  if (repo.slow) return gitEmptyState('Git is slow now, so this is not read yet', repo.error, ['Try again', () => readGitChangesAgain(selectedProject(), () => {})]);
+  if (repo.slow) return gitEmptyState('Git is slow now, so this is not read yet', repo.error, ['Try again', () => readGitChangesAgain(gitPageProject(), () => {})]);
   if (repo.error) return gitEmptyState('Git cannot read this folder', repo.error);
   if (repo.missing === 'no-git') {
     return gitEmptyState('Git was not found on this computer', 'Install it, then restart Switchboard.',
@@ -501,8 +515,9 @@ function renderProjectGitTab(project, body, back = () => {}) {
     state.shownRequest = request;
     state.repositories = gitKeepKnown(repositories, state.repositories);
     for (const repo of state.repositories) repo.marksAsked = marksAsked;
+    if (state.repositories[0]?.git) globalThis.ChangesPage?.told(project.id, state.repositories[0].changes);
     // The page may have been built again since.
-    paintGitAgain(project, state, body.isConnected ? body : document.getElementById('git-workspace-view') || body, back);
+    paintGitAgain(project, state, body.isConnected ? body : gitPageView() || body, back);
   }).catch((err) => {
     if (request !== state.request) return;
     state.reading = false;

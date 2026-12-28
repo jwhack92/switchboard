@@ -29,12 +29,21 @@ const LONGEST_MS = 15000;
 const NAMES_FIRST = 50;       // files to read, from which on the page gets their names before their titles
 const MOST_KEPT_KEYS = 5000;  // of one note, as link-index.js takes them
 const RETRY_MS = 60000;       // is a missing folder back, can one be watched now
+const LONGEST_REST = 1000;    // after a write
 const HEAD = 8000;            // of a file: with a NUL in it, it is no text, as git sees it
 const MOST_WATCHED = 2000;    // folders, where each needs a watch of its own
 
 const NO_ANSWER = { state: 'failed', error: 'its drive or share does not answer', files: [], folders: [], leftOut: null };
 
 const breathe = () => new Promise(setImmediate);
+/**
+ * After a write that began at `from`: the app has three times as long for itself. Hundreds of notes that
+ * are read for the first time are 20 seconds of writes, and what is typed goes through this process too.
+ */
+const rest = (from) => {
+  const took = performance.now() - from;
+  return took < 5 ? breathe() : new Promise((resolve) => setTimeout(resolve, Math.min(3 * took, LONGEST_REST)));
+};
 const partId = (file, i) => (i ? `${file}\u001f${i}` : file);
 /** A copy or a sync can give a note new text and the time and size of the old one. ctimeMs is then another one all the same. */
 const isSameFile = (a, b) => a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.size === b.size;
@@ -67,6 +76,7 @@ function createKnowledgeIndex({
   let removals = 0;              // counts foldersChanged(), to end a pass that began before
   let last = Promise.resolve();
   let waiting = null;
+  let turn = Promise.resolve();  // of the one that writes
 
   // --- What is known ---
 
@@ -158,6 +168,17 @@ function createKnowledgeIndex({
     }
   }
 
+  /** Files are read side by side, and written one after the other, each with the rest that belongs to it. */
+  function inTurn(write) {
+    const mine = turn.then(async () => {
+      await breathe();
+      const from = performance.now();
+      try { write(); } finally { await rest(from); }
+    });
+    turn = mine.catch(() => {});
+    return mine;
+  }
+
   /** Reads one file and puts it into the links and the search index. False: nothing is different now. */
   async function take({ kind, file, where, group }, isOver) {
     const known = { kind, mtimeMs: file.mtimeMs, ctimeMs: file.ctimeMs, size: file.size, title: '', parts: 1, error: '', written: false };
@@ -182,17 +203,16 @@ function createKnowledgeIndex({
     texts.set(file.path, known);
     links.set(kind, file.path, { text: content, found: step.value, title: titleOf(file), where, group });
     for (let i = 0; i < known.parts; i++) {
-      await breathe();
-      if (isOver()) return false;
       try {
-        writeRows([{
+        await inTurn(() => !isOver() && writeRows([{
           id: partId(file.path, i), type: kind, folder: null, title: i ? '' : `${titleOf(file)} ${file.rel}`,
           body: content.slice(i && i * PART - OVERLAP, (i + 1) * PART),
-        }]);
+        }]));
       } catch (err) {
         log.error('[knowledge] index failed:', err.message);
         return true; // not `written`, so the next pass reads it again
       }
+      if (isOver()) return false;
     }
     known.written = true;
     // After its search rows: a stop in between only means that it is read again.

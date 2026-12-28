@@ -1336,13 +1336,24 @@ const pastedPictures = sessionPaste.registerSessionPasteIpc({
 app.whenReady().then(pastedPictures.clean).then((n) => { if (n) log.info(`[paste] removed ${n} old pictures`); });
 
 // --- Which session changed which file of a repository, and in its last turn (changed-by.js) ---
-require('./changed-by').createChangedBy({
+const changedBy = require('./changed-by').createChangedBy({
   projectsDir: PROJECTS_DIR, registry, log, sessionFiles, git: require('./git'), allSessions: getAllCached,
   projectFolder: (id, folderPath) => projects.attachedFolder(id, folderPath).path,
   runningIds,
   projectOf: (id) => getMeta(id)?.projectId || null,
   allFolders: () => dbModule.listAllProjectFolders(),
-}).registerIpc(ipcMain);
+  admit: (top, sessionId) => changedFolders.admit(top, sessionId),
+});
+changedBy.registerIpc(ipcMain);
+
+// --- The page Changes: every folder with changes that are not committed (changed-folders.js) ---
+const changedFolders = require('./changed-folders').createChangedFolders({
+  registry, log, git: require('./git'), access: folderAccess, known: require('./known-folders'), sessions: getAllCached,
+  // As in preload.js: '' where the data of the app itself is in it, for a trial has all its folders there.
+  tempFolder: (process.env.SWITCHBOARD_DATA_DIR || '').toLowerCase().startsWith(os.tmpdir().toLowerCase()) ? '' : os.tmpdir(),
+  whoChanged: changedBy.whoChanged, changedIn: changedBy.changedIn, setRepoView: sessionFiles.setRepoView,
+});
+changedFolders.registerIpc(ipcMain);
 
 // --- What the running sessions still have open, for Processes (session-left.js) ---
 require('./session-left').createSessionLeft({

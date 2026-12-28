@@ -19,14 +19,14 @@ function boot({ tab = 'sessions', search = null } = {}) {
   let turn = 0;
   const box = (display) => ({ style: { display }, classList: { toggle() {}, remove() {} }, querySelectorAll: () => [], querySelector: () => null });
   const clicks = {};
-  const tabs = ['projects', 'sessions', 'memory', 'stats'].map((name) => ({
+  const tabs = ['sessions', 'projects', 'changes', 'memory', 'stats'].map((name) => ({
     dataset: { tab: name }, classList: { toggle() {} }, addEventListener: (_type, fn) => { clicks[name] = fn; },
   }));
   const globals = {
     placeholder: box('none'), terminalArea: box('none'), terminalHeader: box(''), planViewer: box('none'), statsViewer: box('none'),
     memoryViewer: box('none'), settingsViewer: box('none'), jsonlViewer: box('flex'), gridViewer: box('none'),
     sidebarContent: box(''), projectsContent: box('none'), statsContent: box('none'), memoryContent: box('none'),
-    sessionFilters: box(''), searchBar: box(''), searchInput: { value: search ? 'foo' : '' },
+    sessionFilters: box(''), searchBar: box(''), searchInput: { value: search ? 'foo' : '' }, searchTitlesToggle: { hidden: false },
     searchMatchIds: search, forgetSearch: () => { ctx.searchMatchIds = null; ctx.searchInput.value = ''; }, projectReload: { pending: () => ctx.changedWhileAway }, SidebarMotion: { seenAgain() {} },
     activeTab: tab, gridViewActive: false, activeTaskView: null, SessionRecent: { fill: () => { ctx.askedForLast = true; return ctx.last; } }, activeSessionId: null, openSessions: new Map(),
     currentPlanContent: '', currentPlanFilePath: '', currentPlanFilename: '', currentMemoryFilePath: '',
@@ -35,7 +35,8 @@ function boot({ tab = 'sessions', search = null } = {}) {
     needEditor: async () => '',
     takeViewTurn: () => { const mine = ++turn; return () => mine === turn; },
     alertDialog: async (text) => { calls.push(['said', text]); },
-    window: { api: { readPlan: async () => ({ content: '# Plan', filePath: '/plans/p.md' }), readMemory: async () => 'text' } },
+    window: { ChangesPage: { showTab: () => calls.push('changes shown'), hideTab: () => calls.push('changes away'), isOpen: () => calls.includes('changes shown') }, api: { readPlan: async () => ({ content: '# Plan', filePath: '/plans/p.md' }), readMemory: async () => 'text' } },
+      showPaneAfterProject: () => calls.push('pane back'),
     showNoteGraphButton() {}, showNoteKinds() {}, closeNoteGraph() {}, noteReader: null, SEARCH_SESSIONS: '',
     planPanel: { open: () => calls.push('plan opened') }, memoryPanel: { open: () => calls.push('file opened') },
     loadMemories: () => calls.push('load files'), loadStats: () => calls.push('load stats'),
@@ -83,6 +84,15 @@ test('the Notes page alone leaves the history on screen until something is opene
   const page = boot();
   page.click('memory');
   assert.deepEqual(page.shown(), ['jsonlViewer']);
+});
+
+test('the Changes tab has its page with it, and no switch for titles, which the other tabs have again', () => {
+  const page = boot();
+  page.click('changes');
+  const { searchTitlesToggle, searchBar } = page.ctx;
+  assert.deepEqual([page.calls, searchTitlesToggle.hidden, searchBar.style.display], [['changes shown'], true, '']);
+  page.click('memory');
+  assert.deepEqual([page.calls.slice(1), searchTitlesToggle.hidden], [['changes away', 'load files', 'pane back'], false]);
 });
 
 test('back on the Sessions tab, the list is no longer filtered by a search that is gone', () => {

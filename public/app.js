@@ -1284,6 +1284,7 @@ function clearSearch() {
     // The place is that of the Sessions list: it waits while the box of the other tab is emptied.
     if (activeTab === 'sessions' && typeof ListPlace !== 'undefined') ListPlace.searchEnded();
   } else if (activeTab === 'memory') renderMemories();
+  else if (activeTab === 'changes') window.ChangesPage.draw();
 }
 
 searchClear.addEventListener('click', () => {
@@ -1324,6 +1325,7 @@ async function runSearch() {
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = null;
   const tab = activeTab;
+  if (tab === 'changes') { window.ChangesPage.draw(); return; } // it has all of them here
   const type = SEARCH_TYPES[tab];
   const query = searchInput.value.trim();
   if (!type) return;
@@ -2444,6 +2446,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (projectsContent) projectsContent.style.display = 'none';
     statsContent.style.display = 'none';
     memoryContent.style.display = 'none';
+    if (leftTab === 'changes') window.ChangesPage.hideTab();
+    searchTitlesToggle.hidden = tabName === 'changes'; // it has no texts to leave out
     sessionFilters.style.display = 'none';
     searchBar.style.display = 'none';
     showNoteGraphButton(tabName === 'memory');
@@ -2475,6 +2479,10 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         if (typeof renderProjectList === 'function') renderProjectList();
         if (typeof showProjectHome === 'function') showProjectHome();
       }
+    } else if (tabName === 'changes') {
+      searchBar.style.display = '';
+      searchInput.placeholder = 'Search changes…';
+      window.ChangesPage.showTab();
     } else if (tabName === 'stats') {
       statsContent.style.display = '';
       // Immediately show stats viewer in main area
@@ -2490,7 +2498,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadMemories();
     }
     window.SearchIn?.paint();
-    if (leftTab === 'projects' && tabName === 'memory') showPaneAfterProject();
+    if (tabName === 'memory' && (leftTab === 'projects' || window.ProjectsOverview?.isOpen() || window.ChangesPage?.isOpen())) showPaneAfterProject();
     // The notes are read anew each time: a search there starts over.
     const query = typeof ListPlace !== 'undefined' && (tabName === 'sessions' || tabName === 'projects') ? ListPlace.queryOf(tabName) : '';
     if (query) {

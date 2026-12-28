@@ -64,7 +64,7 @@ async function runChecks(run, out, results) {
     await isOpen();
     await page.waitFor('the two of the last days', `${NAMES}.sort().join() === ${q(['harbor', 'lighthouse'].map((name) => path.basename(run[name])).sort().join())}`);
     same('the lit tab', await lit(), 'projects');
-    same('the sessions beside it', await page.eval(`${shown(`#si-${GATE.id}`)} && activeTab`), 'sessions');
+    await page.waitFor('the sessions beside it', `activeTab === 'sessions' && ${shown(`#si-${GATE.id}`)}`);
     same('the title', await page.eval(`document.title.startsWith('Projects')`), true);
     await page.waitFor('the running session by its name', `document.querySelector('${PAGE} .overview-live .overview-session')?.textContent === ${q(GATE.title)}`);
     await row(path.basename(run.lighthouse));
@@ -104,6 +104,16 @@ async function runChecks(run, out, results) {
     await page.click('#global-settings-btn', 'the settings');
     await page.waitFor('them', `${shown('#settings-viewer')} && !(${shown(PAGE)})`);
     await page.click('#settings-close', 'Close');
+    await isOpen();
+    same('the lit tab', await lit(), 'projects');
+  });
+
+  await check('another icon puts it away: the notes stand beside the session again', async () => {
+    await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Notes');
+    await isClosed();
+    await page.waitFor('the session', shown('#terminal-area'));
+    same('the lit tab', await lit(), 'memory');
+    await page.click(TAB, 'the tab Projects');
     await isOpen();
     same('the lit tab', await lit(), 'projects');
   });

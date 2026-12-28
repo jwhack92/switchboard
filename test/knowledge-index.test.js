@@ -410,6 +410,18 @@ test('a file that grows while it is read is not read past the limit', async (t) 
   assert.equal(index.list().folders[0].files[0].error, 'over 2 MB');
 });
 
+test('while many notes are read for the first time, the app has most of the time for itself', async (t) => {
+  const writes = [];
+  const { h } = setup(t, { writeRows: () => { const from = performance.now(); while (performance.now() - from < 15); writes.push([from, performance.now()]); } });
+  for (let i = 0; i < 12; i++) h.write(`kb/${i}.md`);
+  await h.pass();
+  assert.equal(writes.length, 12);
+  for (let i = 1; i < writes.length; i++) {
+    const [from, to] = writes[i - 1], free = writes[i][0] - to;
+    assert.ok(free > 2 * (to - from), `${free} ms free after a write of ${to - from} ms`);
+  }
+});
+
 test('a file that is no text is listed with the reason, and not indexed', async (t) => {
   const { h, index } = setup(t);
   const a = h.write('kb/a.md', Buffer.from([0x89, 0x50, 0, 1, 2, 0xff]));

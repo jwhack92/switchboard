@@ -13,7 +13,7 @@
 // the elements of the views (app.js), hideAllViewers (plans-memory-view.js), SessionRecent
 // (session-recent.js), showSession, fitAndScroll (terminal-manager.js), markGridCardAgain
 // (grid-view.js), isViewShown, uncoverPage (view-history.js), openedNote (note-view.js),
-// takeViewTurn (view-turn.js), ProjectsOverview (projects-overview.js).
+// takeViewTurn (view-turn.js), ProjectsOverview (projects-overview.js), ChangesPage (changes-page.js).
 
 /** The terminals, or the grid, in place of whatever page is there. */
 function showTerminalsAgain() {
@@ -38,6 +38,7 @@ function showTerminalsAgain() {
 function isTabCovered() {
   if (activeTab === 'sessions') return !isViewShown(terminalArea);
   if (activeTab === 'stats') return !isViewShown(statsViewer); // the grid or a session can have come by its key
+  if (activeTab === 'changes') return !globalThis.ChangesPage?.isOpen();
   return isViewShown(settingsViewer) || isViewShown(jsonlViewer) || !!globalThis.AskPage?.isOpen() || !!globalThis.FolderPage?.isOpen() || !!globalThis.ProjectsOverview?.isOpen();
 }
 
@@ -45,6 +46,7 @@ function showLitTab() {
   if (!isTabCovered()) return;
   takeViewTurn(); // a session that opens late stays behind this
   if (activeTab === 'stats') uncoverPage(statsViewer);
+  else if (activeTab === 'changes') window.ChangesPage.show();
   else if (activeTab !== 'sessions' && openedNote) uncoverPage(openedNote.kind === 'plan' ? planViewer : memoryViewer);
   else showTerminalsAgain();
 }

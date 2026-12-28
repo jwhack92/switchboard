@@ -68,7 +68,7 @@ test('beside "Where it stands" is from when it is, or what stands there instead'
 const STYLE = { setProperty(name, value) { this[name] = value; }, removeProperty(name) { delete this[name]; }, getPropertyValue(name) { return this[name] || ''; } };
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate); };
 
-function boot({ projects, running = [], said = {}, words = [], text = null, isOn = true, branch = null } = {}) {
+function boot({ projects, running = [], said = {}, words = [], text = null, isOn = true, branch = null, changes = null, kept = new Map() } = {}) {
   const page = keyPage();
   const createElement = page.document.createElement.bind(page.document);
   page.document.createElement = (tag) => { const el = createElement(tag); Object.setPrototypeOf(el.style, STYLE); return el; };
@@ -85,12 +85,13 @@ function boot({ projects, running = [], said = {}, words = [], text = null, isOn
   const [handle, panel] = [page.make('div', { parent: split }), page.make('div', { parent: split, id: 'file-panel' })];
   const h = { ...page, viewer, list, split, panel, did: [], sent: {}, asked: [], canGoBack: true, frames: [], state: { ok: true, isOn, text, cards: said, isWriting: false }, words };
   Object.assign(window, {
-    SidebarModel, ActiveModel, FolderPageModel: Model,
+    SidebarModel, ActiveModel, FolderPageModel: Model, ChangesPageModel: require('../public/changes-page-model'), ChangesPage: { open: async (at) => h.did.push(['changes', at]) },
     getSelection: () => h.selected || '',
     StartBox: { forFolder: (at, name) => { const root = page.make('div', { parent: null }); const field = page.make('textarea', { parent: root, className: 'field' }); h.did.push(`field ${at} ${name}`); return { root, field, refresh() {}, leave: () => h.did.push(`field left ${at}`) }; } },
     api: {
       folderText: async (of) => { h.asked.push(['text', of]); return structuredClone(h.state); }, folderTextLook: async (of) => { h.asked.push(['look', of]); return { ok: true, words: h.words, isWriting: !!h.writes }; },
       onFolderText: (fn) => { h.sent.text = fn; }, onCardText: (fn) => { h.sent.card = fn; }, sessionBranch: async (id) => { h.asked.push(['branch', id]); return branch; },
+      folderChanges: async (at) => { h.asked.push(['changes', at]); return changes; },
       searchSessionIds: async (query, all) => { h.asked.push(['search', query, all]); return h.hits || []; }, leaveSearch() {},
     },
   });
@@ -262,6 +263,21 @@ test('Git stands there for a repository, asked of a session of the folder itself
   assert.equal(h.button('Git history').hidden, false);
   h.button('Git history').click();
   assert.ok(h.did.includes('Git history of harbor'));
+});
+
+test('what is not committed stands there with its number, and leads to the page Changes; without any there is nothing', async () => {
+  const h = boot({ projects: harbor(), changes: { id: 'folder:C:/w', path: 'C:/w', count: 3 } });
+  await h.open('C:/w/harbor');
+  assert.deepEqual(h.asked.find(([what]) => what === 'changes'), ['changes', 'C:/w/harbor']);
+  assert.equal(h.button('Changes').textContent, 'Changes (3 files)');
+  h.button('Changes').click();
+  assert.deepEqual(structuredClone(h.did.find(([what]) => what === 'changes')), ['changes', { projectId: 'folder:C:/w', folderPath: 'C:/w' }]);
+  for (const changes of [null, { id: 'folder:C:/w', path: 'C:/w', count: 0 }]) {
+    const clean = boot({ projects: harbor(), changes });
+    await clean.open('C:/w/harbor');
+    assert.ok(clean.all('button').filter((one) => !one.textContent).every((one) => one.hidden));
+    assert.equal(clean.button('Changes'), undefined);
+  }
 });
 
 test('the name on a card leads to the page and opens no session; the band beside it is the card', async () => {

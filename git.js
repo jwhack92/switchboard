@@ -723,6 +723,16 @@ function withoutFilters(root, place, checkout) {
 /** What git lists as changed now, for a look after which nothing is written. */
 const changesIn = async (dir) => (await withCheckout(dir, null, {}, ({ root, checkout }) => listChanges(root, checkout))).answer;
 
+/** The same with { oid, branch, detached } of HEAD: { root, head, changes }. For a list of many folders (changed-folders.js): nothing of it is kept. */
+async function folderChanges(dir) {
+  const { root, answer } = await withCheckout(dir, null, {}, async (opened) => {
+    const list = await readList(opened.root, opened.checkout);
+    if (list.truncated) throw new Error('Too many files are changed to list them here. “git status” in a terminal lists them.');
+    return { head: list.head, changes: changesOf(list) };
+  });
+  return { root, ...answer };
+}
+
 /** { off, leftOff, ownFilters, mustNameNoOther } of changedFiles(), for who does not need the list: that one reads all files. fresh: as for filtersNow. */
 async function filtersLeftOff(dir, options) {
   const { root, place, checkout } = await openCheckout(dir, null, options);
@@ -992,5 +1002,5 @@ module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
   parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, filtersLeftOff, NO_REPOSITORY, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
-  safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, changesIn, listChanges, read, placeOf,
+  safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, changesIn, folderChanges, listChanges, read, placeOf,
 };

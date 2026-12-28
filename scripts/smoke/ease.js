@@ -7,7 +7,6 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { sleep } = require('./app');
 const { row, shown, rowMenu, viewMessages, hasKeyboard } = require('./checks');
 
 /** on: a session that is opened. other: one that is only named, in `folder`, which is in no project. */
@@ -54,16 +53,11 @@ async function checkEase({ page, on, other, folder, open, picture }) {
     const turn = { state: 'done', endMs: Date.now(), files: [{ path: sessionMap.get(${JSON.stringify(other.id)}).projectPath + '/gate.txt', counts: { edit: 1 } }] };
     openTurnFiles(${JSON.stringify(other.id)}, turn, turnFilesNote(turn, true));
   })()`);
-  // The folder is in no project: one question makes one, and the changes are there.
+  // The folder is in no project: the changes are on the page Changes, without a question.
   await page.waitFor('Review to have the keyboard', `document.activeElement.matches('.tf-review:not(:disabled)')`);
   await page.enter();
-  await page.waitFor('the question', `document.querySelector('.app-dialog')?.textContent.includes('Make a project of')`);
+  await page.waitFor('the changes', `ChangesPage.isOpen() && !document.querySelector('.app-dialog') && (${shown('#git-commit-text')}) && [...document.querySelectorAll('.git-file-row')].some((el) => el.title === 'gate.txt')`);
   await picture();
-  await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
-  await page.enter();
-  await page.waitFor('the changes', `(${shown('#git-commit-text')}) && [...document.querySelectorAll('.git-file-row')].some((el) => el.title === 'gate.txt')`);
-  const name = path.basename(folder);
-  await page.eval(`window.api.getProjectLists && cachedProjectTree.projects.filter((one) => one.name === ${JSON.stringify(name)}).map((one) => window.api.deleteProject(one.id))`);
   fs.rmSync(path.join(folder, 'gate.txt'));
   if (made) fs.rmSync(path.join(folder, '.git'), { recursive: true, force: true });
   await page.click('.sidebar-tab[data-tab="sessions"]', 'the tab Sessions');
