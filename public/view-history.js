@@ -275,6 +275,7 @@ async function showPastView(view) {
       return openNote(view.note, { step: { place: view.place }, focus: true });
     case 'graph':
       clickTab('memory');
+      if (isViewShown(jsonlViewer)) { hideAllViewers(); showPaneAfterProject(); } // else the messages lay under it, and were there again after it
       return openNoteGraph(view.place);
     case 'project':
       clickTab('projects');
