@@ -824,8 +824,8 @@ test('Undo looks at the files after it has waited for another git, and at the fo
   const { repo, at, land, branch, write, head, before } = withGap(t);
   branch('fix', { 'new.txt': 'new\n' });
   const { undo, is } = await land.merge(repo, askFor(repo, 'main', ['fix']));
-  // A session stages something, and it is written again before Undo goes on. No git runs in the
-  // meantime: on a busy computer it would take longer than Undo waits.
+  // A session stages something, and it is written again before Undo goes on: at its second look at the
+  // lock, and not after some time. On a busy computer a timer came later than Undo waits.
   const index = path.join(repo, '.git/index');
   fs.copyFileSync(index, `${index}-before`);
   write(repo, 'a.txt', 'staged\n');
@@ -834,8 +834,18 @@ test('Undo looks at the files after it has waited for another git, and at the fo
   fs.renameSync(`${index}-before`, index);
   gitIn(repo, 'checkout', '--', 'a.txt');
   write(repo, '.git/index.lock', '');
-  setTimeout(() => { fs.renameSync(`${index}-staged`, index); write(repo, 'a.txt', 'later\n'); fs.rmSync(`${index}.lock`); }, 700);
+  const { lstat } = fs.promises;
+  let looks = 0;
+  const looking = t.mock.method(fs.promises, 'lstat', (file, ...rest) => {
+    if (String(file).endsWith('index.lock') && (looks += 1) === 2) {
+      fs.renameSync(`${index}-staged`, index);
+      write(repo, 'a.txt', 'later\n');
+      fs.rmSync(`${index}.lock`);
+    }
+    return lstat.call(fs.promises, file, ...rest);
+  });
   await assert.rejects(land.undo(repo, undo), /1 file is not committed in its folder: a\.txt/);
+  looking.mock.restore();
   assert.deepEqual([gitIn(repo, 'show', ':a.txt'), read(repo, 'a.txt'), head('main')], ['staged', 'later\n', is]);
   gitIn(repo, 'reset', '-q', '--hard');
   before('-v', () => gitIn(repo, 'worktree', 'add', '-q', '--force', at('second'), 'main')); // "ls-files -v"
