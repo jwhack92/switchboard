@@ -4,23 +4,25 @@ For a Switchboard that runs from a source folder. It was tried from `b5bfedf` to
 
 ## A new version at each start
 
-`npm start` looks for a released version, installs it and then opens the app. On the branch `main` that is `origin/main`, on every other branch `origin/integ/features`. It waits at most 8 seconds for the network. The status bar says what happened. The icon on the taskbar and **Restart** in the app start the version that is there.
+`npm start` looks for a released version, installs it and then opens the app. So does the icon on the taskbar that `scripts/build-launcher.ps1` makes on Windows. On the branch `main` that is `origin/main`, on every other branch `origin/integ/features`. It waits at most 8 seconds for the network. The status bar says what happened. **Restart** in the app starts the version that is there.
 
 The version that is there starts, and nothing is changed, when
 
-- Switchboard runs already, or there is no network and nothing new was fetched before,
+- Switchboard runs already (one window that is still open is enough), or there is no network and nothing new was fetched before,
 - the folder is a worktree made with `git worktree`, or no branch is checked out,
 - the branch has commits of its own,
 - a file of Switchboard was changed here, if only in the ends of its lines, or a file of yours has the name of a new one,
 - the new version needs other packages. The status bar then has the lines to run.
 
-The status bar says the last two. A missing network and commits of its own are only said in the terminal.
+The status bar says the last two. A missing network and commits of its own are only said in the terminal, after `npm start`.
 
-An update that breaks off, on a full disk for one, is put back. `Ctrl+C` does not break it off: Git goes on to the end. After a power cut the next `npm start` puts the files back; if it cannot, run `git restore --staged --worktree .` in the folder.
+An update that breaks off, on a full disk for one, is put back. `Ctrl+C` does not break it off: Git goes on to the end. After a power cut the next start puts the files back; if it cannot, run `git restore --staged --worktree .` in the folder.
+
+The icon opens the app also when the look for a new version hangs, after 45 seconds. Only while files are being replaced it waits up to 5 minutes. An icon made before it could install versions gets that by itself: once this version has run for 20 seconds, the app makes `scripts/Switchboard.exe` anew, and again whenever its source changes. The log says so. Shortcuts and a pinned icon stay as they are.
 
 **To turn it off:** **Install a new version at each start** in **Global settings**. If the app does not open, write `{ "on": false }` into the file `update-at-start.json` in the folder `.switchboard` in your home folder.
 
-**To go back to an older version and stay there:** quit, `git checkout <commit>`, `npm start`. Only without a branch nothing is installed: a branch made for the older version gets the new one too. When other packages belong to it, run `npm install` between the two. `git checkout <branch>` goes back to the branch, and the next `npm start` installs what is new.
+**To go back to an older version and stay there:** quit, `git checkout <commit>`, `npm start`. Only without a branch nothing is installed: a branch made for the older version gets the new one too. When other packages belong to it, run `npm install` between the two. `git checkout <branch>` goes back to the branch, and the next start installs what is new.
 
 ## A look at it first
 

@@ -1,5 +1,6 @@
 'use strict';
-// update-at-start.js: "npm start" in a source folder looks for a released version first and installs it.
+// update-at-start.js: "npm start" in a source folder looks for a released version first and installs it. So does the
+// icon on the taskbar (launcher.cs), which has limits of its own for it: longer ones here need longer ones there.
 //
 // It runs before Electron, with Node alone, and the app starts after it whatever comes of it: it always
 // ends with 0. What is in the way of an update leaves everything as it is.
@@ -361,7 +362,7 @@ async function updateAtStart({ root: folder = path.join(__dirname, '..'), env = 
   const isOff = isTurnedOff(dataDir);
   if (isOff && !lstat(journal)) return { kind: 'off' };
   const isRunningNow = () => isRunning(userDataFolder({ root, env, platform, home }), platform) || isUsualHere({ root, env, platform, home });
-  if (isRunningNow()) return { kind: 'running' };
+  if (isRunningNow()) return sayRunning(say);
   const git = gitIn({ root, env, platform });
   if (!git) return { kind: 'no-git' };
   const letGo = await takeTurn(gitDir, limits.turn);
@@ -383,6 +384,12 @@ function tell({ dataDir, say }, note, line) {
   return note;
 }
 
+/** The start that follows only brings a window to the front, and that looks as if all had been done. */
+function sayRunning(say) {
+  say('Switchboard is still open, so no new version was looked for. To get one: close all of its windows, also those on other screens, and start it again.');
+  return { kind: 'running' };
+}
+
 const sayUpdated = (here, { from, to }) => tell(here, { from, to, detail: '', kind: 'updated' }, `Switchboard was updated from ${short(from)} to ${short(to)}.`);
 const sayHalf = (here, { from, to }, detail) => tell(here, { from, to, detail, kind: 'half' }, 'A new version of Switchboard was installed only in part. "git status" shows which files differ.');
 
@@ -390,13 +397,13 @@ const sayHalf = (here, { from, to }, detail) => tell(here, { from, to, detail, k
 async function endLast(here) {
   const { root, gitDir, git, limits, journal } = here;
   const last = readJournal(journal);
-  const drop = () => fs.rmSync(journal, { force: true, maxRetries: 5, retryDelay: 200 });
-  if (!last) { drop(); return null; }
+  const drop = (note = null) => { fs.rmSync(journal, { force: true, maxRetries: 5, retryDelay: 200 }); return note; };
+  if (!last) return drop();
   // Its git may be at it still: that goes on after Ctrl+C.
   const until = last.atMs + limits.merge;
   while (last.pid && isAlive(last.pid) && Date.now() < until) await wait(100);
   const head = (await git(['rev-parse', 'HEAD'], { timeout: 30_000 })).out.trim();
-  if (head === last.to) { drop(); return sayUpdated(here, last); }
+  if (head === last.to) return drop(sayUpdated(here, last));
   if (head === last.from && !await putBack({ git, root, gitDir, ...last, lockedUntilMs: until })) return sayHalf(here, last, 'An update was broken off, and its files could not be put back.');
   if (head) drop(); // somebody has gone elsewhere since
   return null;
@@ -449,24 +456,27 @@ async function install(here) {
   if (packagesDiffer(blobs)) {
     return tell(here, { ...done, detail: release, kind: 'packages' }, `A new version of Switchboard is ready and needs other packages. To install it: git merge --ff-only ${release}, npm install, npm start`);
   }
-  if (isRunningNow()) return { kind: 'running' }; // opened with its icon meanwhile
+  if (isRunningNow()) return sayRunning(say); // opened with its icon meanwhile
 
   const doing = { ...done, newFolders: missingFolders(root, files), atMs: Date.now() };
   const write = (more) => writeWhole(journal, `${JSON.stringify(Object.assign(doing, more))}\n`);
   try { write(); } catch (err) { return notInstalled(`${path.basename(journal)} could not be written into .git (${err.code})`); }
   const merged = await git(['merge', '--ff-only', '--no-squash', '--no-overwrite-ignore', '--quiet', to],
     { timeout: limits.merge, alone: true, started: (pid) => { try { write({ pid }); } catch { /* it is there without the number */ } } });
-  const drop = () => { try { fs.rmSync(journal, { force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* the next start sees that all is done */ } };
+  // The note is there before the journal goes: without that launcher.cs may end this program.
+  const drop = (note) => {
+    try { fs.rmSync(journal, { force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* the next start sees that all is done */ }
+    return note;
+  };
   // The branch is the last thing that Git moves: one that was stopped after that has done it all.
-  if ((await git(['rev-parse', 'HEAD'], { timeout: 30_000 })).out.trim() === to) { drop(); return sayUpdated(here, done); }
+  if ((await git(['rev-parse', 'HEAD'], { timeout: 30_000 })).out.trim() === to) return drop(sayUpdated(here, done));
   const refused = refusedFor(merged.said);
-  if (refused) { drop(); return notInstalled(refused); }
+  if (refused) return drop(notInstalled(refused));
   // Without the lock Git has touched nothing, and what changes meanwhile is somebody else's.
   const words = wordsOf(merged);
   const isBack = /Unable to create '[^\n]*index\.lock'/.test(merged.said) || await putBack({ git, root, gitDir, ...doing, lockedUntilMs: Date.now() });
   if (!isBack) return sayHalf(here, done, words); // the next start tries it once more
-  drop();
-  return tell(here, { ...done, detail: words, kind: 'failed' }, `A new version of Switchboard could not be installed, and the one from before starts. Git says: ${lineOf(words)}`);
+  return drop(tell(here, { ...done, detail: words, kind: 'failed' }, `A new version of Switchboard could not be installed, and the one from before starts. Git says: ${lineOf(words)}`));
 }
 
 /** At once, so that nothing is lost at the end, and nobody has to read it. */

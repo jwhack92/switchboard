@@ -16,8 +16,12 @@
 //    id that electron-builder uses, so the pinned button and the running window
 //    are one and the same.
 //
+// And as "npm start" does, it lets scripts/update-at-start.js install a released
+// version first. Whatever becomes of that, the app starts.
+//
 // Built by scripts/build-launcher.ps1 with the C# compiler that ships in every
-// Windows install — no toolchain to set up.
+// Windows install — no toolchain to set up. git does not carry the exe: the app
+// makes it anew when this file is newer (launcher-exe.js).
 
 using System;
 using System.Diagnostics;
@@ -33,6 +37,14 @@ using System.Windows.Forms;
 static class SwitchboardLauncher
 {
     const string Caption = "Switchboard";
+
+    // The limits of update-at-start.js are 8 s for the network and 25 s for its looks at the
+    // folder. Later than this it hangs.
+    const int LookMs = 45000;
+    // It writes files as long as .git\switchboard-update.json is there: 2 minutes for that,
+    // or 3 for another start that is at it, and the time to put them back.
+    const int WriteMs = 300000;
+    const int BundleMs = 120000;
 
     [STAThread]
     static int Main(string[] args)
@@ -66,6 +78,10 @@ static class SwitchboardLauncher
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
+
+        RunUpdate(repo, electron);
+        // With it Electron would start as Node, and nothing would open.
+        Environment.SetEnvironmentVariable("ELECTRON_RUN_AS_NODE", null);
 
         // The renderer needs public/codemirror-bundle.js, which npm start builds,
         // and diagram-bundle.js for diagrams; one command makes both.
@@ -108,27 +124,67 @@ static class SwitchboardLauncher
         return 0;
     }
 
-    // Unlike the Electron spawn above, this one DOES redirect — and that is
-    // safe because we wait for it to finish, so the pipes outlive the child.
-    static void RunBundler(string repo)
+    // Installs a released version, with Electron as Node: no other Node is needed.
+    static void RunUpdate(string repo, string electron)
     {
-        string npm = FindOnPath("npm.cmd") ?? FindOnPath("npm.exe");
-        if (npm == null) return;   // let Electron fail visibly instead
-        var psi = new ProcessStartInfo(npm, "run bundle:codemirror")
+        string script = Path.Combine(repo, @"scripts\update-at-start.js");
+        string writes = Path.Combine(repo, @".git\switchboard-update.json");
+        try
+        {
+            if (!File.Exists(script) || IsRunning(repo)) return;
+            Environment.SetEnvironmentVariable("ELECTRON_RUN_AS_NODE", "1");
+            var clock = Stopwatch.StartNew();
+            using (Process step = StartHidden(electron, Quote(script), repo))
+            {
+                while (!step.WaitForExit(100))
+                {
+                    if (clock.ElapsedMilliseconds < LookMs) continue;
+                    // Ended, it cannot begin to write under the app. While files are written it
+                    // is waited for, and never ended: the app would load half of each version.
+                    if (!File.Exists(writes)) { step.Kill(); return; }
+                    if (clock.ElapsedMilliseconds >= WriteMs) return;
+                }
+            }
+        }
+        catch (Exception) { }   // the version that is there starts
+    }
+
+    // Whether the app runs. The script looks at the same file and would change nothing then, but
+    // it takes a second to start, and a click on the icon has to bring the window up at once.
+    // Chromium keeps the file open for as long as it runs. What is not clear, the script finds out.
+    static bool IsRunning(string repo)
+    {
+        try
+        {
+            string own = Environment.GetEnvironmentVariable("SWITCHBOARD_DATA_DIR");
+            string data = string.IsNullOrEmpty(own)
+                ? Path.Combine(Environment.GetEnvironmentVariable("APPDATA"), "switchboard")
+                : Path.Combine(repo, own, "electron");
+            using (File.Open(Path.Combine(data, "lockfile"), FileMode.Open, FileAccess.ReadWrite,
+                FileShare.ReadWrite | FileShare.Delete)) { }
+            return false;
+        }
+        catch (IOException ex) { return (ex.HResult & 0xFFFF) == 32; }   // ERROR_SHARING_VIOLATION
+        catch (Exception) { return false; }
+    }
+
+    // No window, and no pipes: what it prints goes to a console that nobody sees. A pipe would
+    // have to be read, and a program that it leaves running would hold it open.
+    static Process StartHidden(string file, string args, string repo)
+    {
+        return Process.Start(new ProcessStartInfo(file, args)
         {
             WorkingDirectory = repo,
             UseShellExecute = false,
             CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        try
-        {
-            var p = Process.Start(psi);
-            p.StandardOutput.ReadToEnd();
-            p.StandardError.ReadToEnd();
-            p.WaitForExit(120000);
-        }
+        });
+    }
+
+    static void RunBundler(string repo)
+    {
+        string npm = FindOnPath("npm.cmd") ?? FindOnPath("npm.exe");
+        if (npm == null) return;   // let Electron fail visibly instead
+        try { StartHidden(npm, "run bundle:codemirror", repo).WaitForExit(BundleMs); }
         catch (Exception) { }
     }
 
