@@ -1,5 +1,6 @@
 'use strict';
-// update-at-start.js: "npm start" in a source folder looks for a released version first and installs it.
+// update-at-start.js: "npm start" in a source folder looks for a released version first and installs it. So does the
+// icon on the taskbar (launcher.cs), which has limits of its own for it: longer ones here need longer ones there.
 //
 // It runs before Electron, with Node alone, and the app starts after it whatever comes of it: it always
 // ends with 0. What is in the way of an update leaves everything as it is.

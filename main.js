@@ -4839,6 +4839,7 @@ if (!gotSingleInstanceLock) {
     // The first time it reads every conversation, some gigabytes: after the windows, the resumed
     // sessions and the token store have started.
     setTimeout(searchStore.start, 15000);
+    if (!app.isPackaged) setTimeout(() => require('./launcher-exe').renewLauncher({ root: __dirname, log, getSetting, setSetting }), 20000).unref();
     scheduleIpc.ensureScheduleCreatorCommand();
 
     // The runCommand of "run now" — takes argv, not a shell string.

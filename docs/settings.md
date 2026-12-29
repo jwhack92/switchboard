@@ -61,11 +61,11 @@ The dialog names what stays out. Whatever looks like a password or a token is ne
 
 ## Updates
 
-The installed app looks for a new version shortly after launch and every 4 hours, and downloads it in the background. The status bar says when it is ready: **Restart** installs it now, **Later** at the next quit. **Check for updates** in **Global settings** checks at once. A copy that runs from a source folder does not look for updates while it runs, but when it is started with `npm start`.
+The installed app looks for a new version shortly after launch and every 4 hours, and downloads it in the background. The status bar says when it is ready: **Restart** installs it now, **Later** at the next quit. **Check for updates** in **Global settings** checks at once. A copy that runs from a source folder does not look for updates while it runs, but when it is started, with `npm start` or the icon on the taskbar.
 
 When the program is replaced in another way while it runs (a package manager, a `git pull` in the source folder), one window says so and offers a restart. The title of the windows names the folder when the app runs from source or when a second installed copy is known. **Global settings** always says which copy is running.
 
-**In a source folder**, `npm start` looks for a released version before the app opens, installs it, and says so in the status bar. When a changed file or other packages are in the way, the version that is there starts, and the status bar says why. **Install a new version at each start** in **Global settings** turns that off. It belongs to this computer and is not exported. [Changing the version, and going back](upgrade.md) says which version it takes and what stops it.
+**In a source folder**, `npm start` and the icon on the taskbar look for a released version before the app opens, install it, and say so in the status bar. When a changed file or other packages are in the way, the version that is there starts, and the status bar says why. **Install a new version at each start** in **Global settings** turns that off. It belongs to this computer and is not exported. [Changing the version, and going back](upgrade.md) says which version it takes and what stops it.
 
 ## How large the data gets
 
