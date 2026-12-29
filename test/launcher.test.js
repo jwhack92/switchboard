@@ -33,6 +33,7 @@ static class StandIn {
     string asNode = Environment.GetEnvironmentVariable("ELECTRON_RUN_AS_NODE") ?? "-";
     bool isHere = string.Equals(Directory.GetCurrentDirectory(), root, StringComparison.OrdinalIgnoreCase);
     string who = Path.GetFileNameWithoutExtension(exe);
+    if (asNode == "1") File.WriteAllText(Path.Combine(root, "pid.txt"), Process.GetCurrentProcess().Id.ToString());
     Note(who + " " + asNode + " " + (isHere ? "here" : "elsewhere") + " " + string.Join("|", args));
     if (who == "npm") { File.WriteAllText(Path.Combine(root, "public", "codemirror-bundle.js"), ""); return 0; }
     if (asNode != "1") return 0;
@@ -137,7 +138,17 @@ test('launcher: a step that says much, and leaves a program with its output, doe
 
 test('launcher: a step that hangs is ended, one that writes files is waited for and never ended', { skip }, async () => {
   const [hangs, writes, writesOn] = await Promise.all([make({ how: 'hangs' }), make({ how: 'writes' }), make({ how: 'writes on' })]);
-  const [short, long, longest] = await Promise.all([hangs.start(), writes.start(), writesOn.start()]);
+  /** Whether the step still runs. Windows takes a moment for that. */
+  const isStepThere = async (h) => {
+    const pid = Number(fs.readFileSync(h.at('pid.txt'), 'utf8'));
+    for (const until = Date.now() + 1500; Date.now() < until;) {
+      try { process.kill(pid, 0); } catch { return false; }
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    }
+    return true;
+  };
+  const endsIt = hangs.start().then(async (ms) => { assert.equal(await isStepThere(hangs), false, 'the step that hangs was ended'); return ms; });
+  const [short, long, longest] = await Promise.all([endsIt, writes.start(), writesOn.start()]);
   assert.ok(short >= LOOK_MS && short < 6000, `${short} ms`);
   assert.ok(long >= 2500, `${long} ms`);
   assert.ok(longest >= WRITE_MS, `${longest} ms`);

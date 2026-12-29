@@ -18,7 +18,6 @@ const { begin } = require('./unfinished');
 
 const NAME = 'Switchboard.exe';
 const MADE_OF = ['launcher.cs', 'launcher.rsp', path.join('..', 'build', 'icon.ico')];
-const REFUSED_KEY = 'launcherRefused';
 const COMPILE_WITHIN_MS = 60_000;
 
 /** The compiler that every Windows has, the newest one. Null when there is none. */
@@ -34,23 +33,25 @@ async function findCompiler({ env = process.env, fs = nodeFs } = {}) {
   return null;
 }
 
-/** Compiles the launcher of this scripts folder into the file `out`. An error with a number as its code is the compiler's own. */
+/** Compiles the launcher of this scripts folder into the file `out`. */
 async function compile({ scripts, out }) {
   const compiler = await findCompiler();
   if (!compiler) throw new Error('this Windows has no C# compiler');
   await new Promise((resolve, reject) => {
     execFile(compiler, [`/out:${out}`, '@launcher.rsp'], { cwd: scripts, windowsHide: true, timeout: COMPILE_WITHIN_MS },
-      (err, stdout) => (err ? reject(Object.assign(new Error(String(stdout || '').trim() || err.message), { code: err.code })) : resolve()));
+      (err, stdout) => (err ? reject(new Error(String(stdout || '').trim() || err.message)) : resolve()));
   });
 }
 
-/** Answers whether there is a new exe. Never throws: with the old one the app starts too. */
-async function renewLauncher({ root, log, getSetting, setSetting, platform = process.platform, fs = nodeFs, build = compile }) {
+/**
+ * Answers whether there is a new exe. Never throws: with the old one the app starts too. What went wrong is tried
+ * again at the next start: the compiler ends in the same way for a bad source and for a file that a scanner holds.
+ */
+async function renewLauncher({ root, log, platform = process.platform, fs = nodeFs, build = compile }) {
   if (platform !== 'win32') return false;
   const scripts = path.join(root, 'scripts');
   const exe = path.join(scripts, NAME);
   const changedAt = (file) => fs.promises.stat(file).then(({ mtimeMs }) => mtimeMs);
-  let source = '';
   let folder = null;
   let end = () => {};
   try {
@@ -58,8 +59,6 @@ async function renewLauncher({ root, log, getSetting, setSetting, platform = pro
     if (madeAt === null) return false;
     const newest = Math.max(...await Promise.all(MADE_OF.map((name) => changedAt(path.join(scripts, name)))));
     if (madeAt >= newest) return false;
-    source = `${scripts} ${newest}`;
-    if (getSetting(REFUSED_KEY) === source) return false; // the compiler would say the same again
 
     // A folder, so that the exe has its right name from the start: the compiler writes that into it.
     folder = `${exe}.${process.pid}.tmp`;
@@ -74,7 +73,6 @@ async function renewLauncher({ root, log, getSetting, setSetting, platform = pro
     log.info(`[startup] made scripts/${NAME} anew: it was older than its source`);
     return true;
   } catch (err) {
-    if (source && Number.isInteger(err.code)) setSetting(REFUSED_KEY, source);
     log.warn(`[startup] scripts/${NAME} is older than its source and could not be made anew. The old one stays:`, String(err.message).slice(0, 2000));
     return false;
   } finally {

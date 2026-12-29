@@ -391,13 +391,13 @@ const sayHalf = (here, { from, to }, detail) => tell(here, { from, to, detail, k
 async function endLast(here) {
   const { root, gitDir, git, limits, journal } = here;
   const last = readJournal(journal);
-  const drop = () => fs.rmSync(journal, { force: true, maxRetries: 5, retryDelay: 200 });
-  if (!last) { drop(); return null; }
+  const drop = (note = null) => { fs.rmSync(journal, { force: true, maxRetries: 5, retryDelay: 200 }); return note; };
+  if (!last) return drop();
   // Its git may be at it still: that goes on after Ctrl+C.
   const until = last.atMs + limits.merge;
   while (last.pid && isAlive(last.pid) && Date.now() < until) await wait(100);
   const head = (await git(['rev-parse', 'HEAD'], { timeout: 30_000 })).out.trim();
-  if (head === last.to) { drop(); return sayUpdated(here, last); }
+  if (head === last.to) return drop(sayUpdated(here, last));
   if (head === last.from && !await putBack({ git, root, gitDir, ...last, lockedUntilMs: until })) return sayHalf(here, last, 'An update was broken off, and its files could not be put back.');
   if (head) drop(); // somebody has gone elsewhere since
   return null;
@@ -457,17 +457,20 @@ async function install(here) {
   try { write(); } catch (err) { return notInstalled(`${path.basename(journal)} could not be written into .git (${err.code})`); }
   const merged = await git(['merge', '--ff-only', '--no-squash', '--no-overwrite-ignore', '--quiet', to],
     { timeout: limits.merge, alone: true, started: (pid) => { try { write({ pid }); } catch { /* it is there without the number */ } } });
-  const drop = () => { try { fs.rmSync(journal, { force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* the next start sees that all is done */ } };
+  // The note is there before the journal goes: without that launcher.cs may end this program.
+  const drop = (note) => {
+    try { fs.rmSync(journal, { force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* the next start sees that all is done */ }
+    return note;
+  };
   // The branch is the last thing that Git moves: one that was stopped after that has done it all.
-  if ((await git(['rev-parse', 'HEAD'], { timeout: 30_000 })).out.trim() === to) { drop(); return sayUpdated(here, done); }
+  if ((await git(['rev-parse', 'HEAD'], { timeout: 30_000 })).out.trim() === to) return drop(sayUpdated(here, done));
   const refused = refusedFor(merged.said);
-  if (refused) { drop(); return notInstalled(refused); }
+  if (refused) return drop(notInstalled(refused));
   // Without the lock Git has touched nothing, and what changes meanwhile is somebody else's.
   const words = wordsOf(merged);
   const isBack = /Unable to create '[^\n]*index\.lock'/.test(merged.said) || await putBack({ git, root, gitDir, ...doing, lockedUntilMs: Date.now() });
   if (!isBack) return sayHalf(here, done, words); // the next start tries it once more
-  drop();
-  return tell(here, { ...done, detail: words, kind: 'failed' }, `A new version of Switchboard could not be installed, and the one from before starts. Git says: ${lineOf(words)}`);
+  return drop(tell(here, { ...done, detail: words, kind: 'failed' }, `A new version of Switchboard could not be installed, and the one from before starts. Git says: ${lineOf(words)}`));
 }
 
 /** At once, so that nothing is lost at the end, and nobody has to read it. */
