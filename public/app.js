@@ -57,6 +57,7 @@ let activeSessionId = sessionStorage.getItem('activeSessionId') || null;
 function setActiveSession(id) {
   activeSessionId = id;
   if (id && typeof SessionRecent !== 'undefined') SessionRecent.note(id);
+  if (id) window.CardTexts?.seen(id);
   if (typeof showWindowTitle === 'function') showWindowTitle();
   window.ListViews?.screenChanged();
   window.ListStays?.screenChanged();
@@ -2399,7 +2400,8 @@ function showRestoredSession(sessionId) {
   if (!entry || entry.closed) return;
   const typing = document.activeElement && document.activeElement.matches('input, textarea, select');
   if (typing || openSessions.has(activeSessionId) || activeTaskView || terminalArea.style.display === 'none') return;
-  showSession(sessionId);
+  const show = () => showSession(sessionId);
+  if (globalThis.CardTexts) CardTexts.byItself(show); else show();
 }
 
 // Handle window resize. Each pane's own ResizeObserver sees most of these, and
@@ -2684,7 +2686,8 @@ const initialViewReady = Promise.all([crashedView, loadProjects(), windowIdentit
       refreshSidebar(); // the list was drawn with its row marked
     } else {
       const session = sessionMap.get(activeSessionId);
-      if (session) opening = openSession(session);
+      const open = () => openSession(session);
+      if (session) opening = globalThis.CardTexts ? CardTexts.byItself(open) : open();
     }
   }
   // Reattach to the task log this window was showing before the reload. It runs

@@ -405,6 +405,125 @@ test('once the user has typed or chosen something the step is done, also while n
   assert.deepEqual([h.asked.length, h.texts.kept('a').isYours], [2, true], 'the next text says it anew');
 });
 
+test('what the user did is not asked for any longer: the step goes at once, and the end of a short turn has its own text at once', async () => {
+  const h = setup();
+  h.answer = READER;
+  await resting(h, 'a');
+  await h.pass(3000);
+  assert.deepEqual([h.asked.length, h.texts.kept('a').isYours], [1, true]);
+  await h.is('a', works(h.nowMs));
+  await h.say('a', { typed: true });
+  await h.pass(3000);
+  assert.deepEqual([h.asked.length, h.texts.kept('a').next, h.texts.kept('a').isYours, h.texts.kept('a').where], [1, '', false, 'T-a stands.']);
+  await h.pass(12_000);
+  await h.say('a');
+  await h.is('a', rests());
+  await h.pass(2000);
+  assert.equal(h.asked.length, 2, 'not 2 minutes after the one before');
+
+  // One text comes 20 seconds after a message, and the end of that turn has its own too.
+  await h.pass(APART_MS);
+  await h.is('a', works(h.nowMs));
+  await h.say('a', { typed: true });
+  await h.pass(40_000);
+  await h.say('a');
+  assert.equal(h.asked.length, 3);
+  await h.pass(5000);
+  await h.is('a', rests());
+  await h.pass(2000);
+  assert.equal(h.asked.length, 4);
+  // A turn that began by itself waits.
+  await h.pass(10_000);
+  await h.is('a', works(h.nowMs));
+  await h.say('a');
+  await h.is('a', rests());
+  const { length } = h.reads;
+  await h.pass(60_000);
+  assert.deepEqual([h.asked.length, h.reads.length - length], [4, 1], 'and it is read once for that');
+  await h.pass(APART_MS);
+  assert.equal(h.asked.length, 5);
+});
+
+test('words of the user that no text can be had for are tried again after 2 minutes, not at once', async () => {
+  const h = setup();
+  h.answer = () => ({ text: 'no object' });
+  h.entries.a = rests();
+  await h.say('a', { typed: true });
+  await h.cards(['a']);
+  await h.pass(60_000);
+  assert.equal(h.asked.length, 1);
+  await h.pass(APART_MS);
+  assert.equal(h.asked.length, 2);
+});
+
+test('a step that is done goes while the text of another session is written, and after a reading that failed', async () => {
+  const h = setup();
+  h.answer = READER;
+  await resting(h, 'a', 'b');
+  await h.pass(3000);
+  assert.equal(h.texts.kept('a').isYours, true);
+  await h.pass(10 * MIN);
+  let done;
+  h.gate = new Promise((resolve) => { done = resolve; });
+  await h.is('b', works(h.nowMs));
+  await h.say('b', { typed: true });
+  await h.is('b', rests());
+  await h.pass(2000);
+  assert.equal(h.running, 1);
+  await h.is('a', works(h.nowMs));
+  await h.say('a', { typed: true });
+  await h.is('a', rests());
+  h.unreadable = 1;
+  await h.pass(5000);
+  assert.deepEqual([h.running, h.texts.kept('a').isYours, h.texts.kept('a').next], [1, false, '']);
+  done();
+  await h.settle();
+});
+
+test('turns that begin by themselves have their step looked at once a minute and at their end, and many answers leave room for the others', async () => {
+  const h = setup();
+  h.answer = READER;
+  await resting(h, 'a');
+  await h.pass(3000);
+  const { length } = h.reads;
+  for (let i = 0; i < 60; i++) { await h.is('a', works(h.nowMs)); await h.pass(5000); await h.say('a'); await h.is('a', rests()); await h.pass(5000); }
+  assert.equal(h.texts.kept('a').isYours, true);
+  assert.ok(h.reads.length - length <= 60 + 10 + 10, String(h.reads.length - length));
+  const many = setup();
+  await resting(many, 'a');
+  for (let i = 0; i < 60; i++) { await many.is('a', works(many.nowMs)); await many.say('a', { typed: true }); await many.pass(20_000); await many.say('a'); await many.is('a', rests()); await many.pass(40_000); }
+  assert.ok(many.asked.length <= 50, String(many.asked.length));
+});
+
+test('a session the user went to does not call for its step any more, until it says something new', async () => {
+  const h = setup();
+  h.answer = READER;
+  let see;
+  h.texts.registerIpc({ handle() {}, on: (channel, fn) => { assert.equal(channel, 'card-text-seen'); see = (id) => fn({}, id); } });
+  await resting(h, 'a');
+  await h.pass(3000);
+  see('a');
+  assert.deepEqual([h.texts.kept('a').isYours, h.texts.kept('a').next, h.sent.at(-1)[1].isYours, h.stored[0].isYours], [false, 'Your choice', false, false]);
+  const { length } = h.sent;
+  for (const id of ['a', 'unknown', null, {}]) see(id);
+  assert.equal(h.sent.length, length, 'said once');
+  await h.pass(10 * MIN);
+  await h.say('a');
+  await h.pass(3000);
+  assert.equal(h.texts.kept('a').isYours, true, 'something new');
+
+  // It was opened after the last word, and before the text of it was there.
+  await h.pass(10 * MIN);
+  let done;
+  h.gate = new Promise((resolve) => { done = resolve; });
+  await h.say('a');
+  await h.pass(1000);
+  see('a');
+  done();
+  await h.settle();
+  assert.deepEqual([h.texts.kept('a').isYours, h.texts.kept('a').next], [false, 'Your choice']);
+});
+
 test('a text of a version that did not know whose turn it is stands there, and is written once more', async () => {
   const h = setup({ stored: [{ id: 'a', where: 'Old.', now: '', next: 'Your choice', atMs: START - MIN, wordsMs: START }] });
   h.answer = READER;

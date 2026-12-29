@@ -99,7 +99,7 @@ function paintCountLine() {
     const el = document.createElement('button');
     el.type = 'button';
     el.dataset.part = key;
-    el.title = `${text}. Show the next one in the list` + (key === 'attention' && AppKeys.label('next-waiting') ? `. ${AppKeys.label('next-waiting')} opens it` : '');
+    el.title = `${text}. Go to the next one` + (key === 'attention' && AppKeys.label('next-waiting') ? ` (${AppKeys.label('next-waiting')})` : '');
     // Where there is no room for the words the number stands alone (active-top.css).
     const [, n, words] = /^(\d+)(.*)$/.exec(text);
     const rest = document.createElement('span');

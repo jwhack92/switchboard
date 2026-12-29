@@ -21,7 +21,12 @@ const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6'];
 const SETTLE_MS = 1500;                // the last line of a turn can come after its end
 const AFTER_SENT_MS = 20_000;          // by then Claude has mostly said what it makes of it
 const WHILE_WORKING_MS = 10 * 60_000;
-const APART_MS = 2 * 60_000;           // between two texts of one session
+const APART_MS = 2 * 60_000;           // between two texts of one session, but the end of a turn of the user's has its own at once
+const AT_ONCE_IN_AN_HOUR = 20;         // while fewer texts than this were written: the others need their part of the hour
+const PEEK_MS = SETTLE_MS + 250;       // just after the reading for a text, which says the same
+const PEEK_APART_MS = 60_000;          // between two at the beginning of a turn: some begin by themselves, one after the other
+const PEEK_AGAIN_MS = 3_000;           // when it could not be read
+const TYPED_BEFORE_MS = 5_000;         // a turn begins so soon after what was typed
 const LOOK_APART_MS = 30_000;          // between two readings that brought nothing new
 const MOST_IN_AN_HOUR = 60;
 const HOUR_MS = 60 * 60_000;
@@ -76,6 +81,7 @@ function createCardTexts({
   let failures = 0;
   let pausedUntilMs = 0;
   let timer = null;
+  let peekTimer = null;
   let isClosed = false;
 
   const chosen = () => {
@@ -93,6 +99,11 @@ function createCardTexts({
       sentMs: isWorking ? entry.busySinceMs || now() : 0, // when the user may have sent something that no text has yet
       isNew: true,           // the transcript can have words that were not looked at
       lookedMs: 0, startedMs: Math.min(texts.get(id)?.atMs || 0, now()), workedMs: 0,
+      beganMs: isWorking ? entry.busySinceMs || now() : 0, // the last turn
+      heldMs: 0,             // the words that were read may have a text then, and not before
+      seenMs: 0,             // when the user went to it last
+      peekMs: now() + PEEK_MS, peekedMs: 0, // whether its step is done is looked at then, 0: known; and was at last
+      unpeeked: 0,           // how often that failed in a row
       unread: 0,
       triedMs: 0, tries: 0,  // the words a text could not be written for, and how often it was tried
       hopeless: 0,           // how many of those tries failed for these words
@@ -113,7 +124,7 @@ function createCardTexts({
       state.sentMs ? state.sentMs + AFTER_SENT_MS : Infinity,
       Math.max(texts.get(id)?.atMs || 0, state.sinceMs, state.workedMs) + WHILE_WORKING_MS,
     );
-    return Math.max(at, state.startedMs && state.startedMs + APART_MS, state.lookedMs && state.lookedMs + LOOK_APART_MS, state.laterMs);
+    return Math.max(at, state.heldMs, state.lookedMs && state.lookedMs + LOOK_APART_MS, state.laterMs);
   }
 
   /** Until when no text may be written at all, or 0. */
@@ -124,7 +135,44 @@ function createCardTexts({
     return starts.length >= MOST_IN_AN_HOUR ? starts[0] + HOUR_MS : 0;
   }
 
+  /**
+   * What the user typed or chose since the text was the step: it does not wait then. The hook's time of a prompt is no
+   * measure: notices count there. Without a next step the card does not go on asking for what is done.
+   */
+  function answered(id, typedMs) {
+    const old = texts.get(id);
+    if (!old?.isYours || typedMs <= old.wordsMs) return;
+    texts.set(id, { ...old, next: '', isYours: false });
+    saveAll();
+    tell(id);
+  }
+
+  /** Whether a step is done is looked at also while a text is written for another session, and while none may be. */
+  function planPeek() {
+    clearTimer(peekTimer);
+    peekTimer = null;
+    if (isClosed || !chosen().isOn) return;
+    const due = [...wanted()].filter((id) => texts.get(id)?.isYours && stateOf(id).peekMs).map((id) => ({ id, atMs: stateOf(id).peekMs }));
+    const [first] = due.sort((a, b) => a.atMs - b.atMs);
+    if (!first) return;
+    peekTimer = setTimer(() => peek(first.id), first.atMs - now());
+    peekTimer?.unref?.();
+  }
+
+  async function peek(id) {
+    const state = stateOf(id);
+    Object.assign(state, { peekMs: 0, peekedMs: now() });
+    planPeek();
+    const words = await standing(id).catch(() => ({ error: 'not read' }));
+    if (isClosed || !words) return;
+    if (!words.error) { answered(id, words.typedMs); return; }
+    if (state.peekMs || ++state.unpeeked >= MOST_UNREAD) return;
+    state.peekMs = now() + PEEK_AGAIN_MS;
+    planPeek();
+  }
+
   function plan() {
+    planPeek();
     clearTimer(timer);
     timer = null;
     if (other && !writing) { writeOther(); return; }
@@ -133,9 +181,7 @@ function createCardTexts({
     // One without a card stays known: it is not to get a text sooner because its card was away for a moment.
     for (const id of [...states.keys()].slice(0, -MOST_STATES)) if (!ids.has(id)) states.delete(id);
     const held = heldUntil();
-    // Whether the user has answered is only read, also while no text may be written.
-    const mayRead = (id) => texts.get(id)?.isYours && !stateOf(id).lookedMs;
-    const [first] = [...ids].map((id) => ({ id, atMs: mayRead(id) ? dueAt(id) : Math.max(dueAt(id), held) })).filter(({ atMs }) => atMs < Infinity).sort((a, b) => a.atMs - b.atMs);
+    const [first] = [...ids].map((id) => ({ id, atMs: Math.max(dueAt(id), held) })).filter(({ atMs }) => atMs < Infinity).sort((a, b) => a.atMs - b.atMs);
     if (!first) return;
     if (first.atMs <= now()) { look(first.id); return; }
     timer = setTimer(plan, first.atMs - now());
@@ -150,6 +196,13 @@ function createCardTexts({
     return now() - Math.max(texts.get(id)?.atMs || 0, state.sinceMs, state.workedMs) >= WHILE_WORKING_MS;
   }
 
+  /** Until when these words wait for the one before them. The end of a turn that the user began is what the card is for. */
+  function heldFor(id, state, { wordsMs, typedMs }) {
+    const isAnswer = starts.length < AT_ONCE_IN_AN_HOUR && !state.isWorking && typedMs > 0 && wordsMs !== state.triedMs
+      && (typedMs > (texts.get(id)?.wordsMs || 0) || (state.beganMs > 0 && typedMs >= state.beganMs - TYPED_BEFORE_MS));
+    return isAnswer || !state.startedMs ? 0 : state.startedMs + APART_MS;
+  }
+
   async function look(id) {
     writing = id;
     const state = stateOf(id);
@@ -162,9 +215,8 @@ function createCardTexts({
       if (isClosed || !words) return; // without a transcript its first line will tell
       if (words.error) { state.isNew ||= ++state.unread < MOST_UNREAD; return; }
       state.unread = 0;
-      const old = texts.get(id);
-      // What the user typed or chose since then was the step. The hook's time of a prompt is no measure: notices count there.
-      if (old?.isYours && words.typedMs > old.wordsMs) { texts.set(id, { ...old, isYours: false }); saveAll(); tell(id); }
+      state.peekMs = 0;
+      answered(id, words.typedMs);
       if (!isWorth(id, state, words)) {
         if (!state.isWorking) return;
         if (state.sentMs && now() - state.sentMs >= AFTER_SENT_MS) state.sentMs = 0; // it began by itself
@@ -172,6 +224,8 @@ function createCardTexts({
         state.isNew = true;
         return;
       }
+      const heldMs = heldFor(id, state, words);
+      if (heldMs > now()) { Object.assign(state, { isNew: true, heldMs }); return; }
       // While it was read the card can have gone, or everything been stopped.
       if (!chosen().isOn || !wanted().has(id) || heldUntil()) { state.isNew = true; return; }
       await write(id, state, words, sentMs);
@@ -231,7 +285,7 @@ function createCardTexts({
     failures = 0;
     Object.assign(state, { tries: 0, triedMs: 0, hopeless: 0, laterMs: 0 });
     if (state.sentMs === sentMs) state.sentMs = 0; // else another message came meanwhile
-    keep(id, { ...text, atMs: now(), wordsMs });
+    keep(id, { ...text, isYours: text.isYours && !(state.seenMs > wordsMs), atMs: now(), wordsMs });
     tell(id);
   }
 
@@ -304,10 +358,22 @@ function createCardTexts({
     if (!state) return;
     const promptMs = entry?.turn?.promptAtMs || 0;
     if (state.isWorking === isWorking && promptMs <= state.promptMs) return; // a count, a name: nothing for a text
+    if (isWorking && !state.isWorking) state.beganMs = now();
     if (state.isWorking !== isWorking) Object.assign(state, { isWorking, sinceMs: now(), sentMs: isWorking ? now() : 0, workedMs: 0, isNew: true });
     if (promptMs > state.promptMs) Object.assign(state, { promptMs, sentMs: isWorking ? now() : 0, isNew: true });
-    Object.assign(state, { lookedMs: 0, laterMs: 0 }); // what was read before says nothing of this
+    Object.assign(state, { lookedMs: 0, laterMs: 0, heldMs: 0, unpeeked: 0, peekMs: Math.max(now() + PEEK_MS, isWorking ? state.peekedMs + PEEK_APART_MS : 0) }); // what was read before says nothing of this
     plan();
+  }
+
+  /** The user went to this session: they know what it waits for. Its step stays on the card, but does not call any more. */
+  function seen(id) {
+    if (!isText(id) || (!states.has(id) && !texts.has(id))) return;
+    stateOf(id).seenMs = now();
+    const text = texts.get(id);
+    if (!text?.isYours) return;
+    texts.set(id, { ...text, isYours: false });
+    saveAll();
+    tell(id);
   }
 
   /** relative: "folder/id.jsonl", as the watch on the projects folder reports it. One of an agent has no words of the session. */
@@ -323,6 +389,7 @@ function createCardTexts({
   function cards(event, asked) {
     const windowId = registry.windowIdOf(event);
     const ids = (Array.isArray(asked) ? asked : []).filter((id) => isText(id) && id).slice(0, MOST_CARDS);
+    for (const id of ids) stateOf(id); // from here on it is known when the user goes to it
     if (windowId != null && !isClosed) {
       const page = event.sender;
       if (!heard.has(page)) {
@@ -349,8 +416,11 @@ function createCardTexts({
     isOn: () => chosen().isOn,
     /** A window can be seen again, or not any more. */
     seen: plan,
-    registerIpc: (ipcMain) => ipcMain.handle('card-texts', cards),
-    shutdown() { isClosed = true; clearTimer(timer); once.stop(); other?.done({ error: 'stopped' }); other = null; },
+    registerIpc(ipcMain) {
+      ipcMain.handle('card-texts', cards);
+      ipcMain.on('card-text-seen', (_event, id) => seen(id));
+    },
+    shutdown() { isClosed = true; clearTimer(timer); clearTimer(peekTimer); once.stop(); other?.done({ error: 'stopped' }); other = null; },
   };
 }
 

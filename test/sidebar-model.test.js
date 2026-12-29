@@ -292,7 +292,7 @@ test('beside the gear stands how many call for the user, each a button; the rest
   const parts = () => line.children.map((el) => [el.dataset.part, el.textContent, el.children.at(-1).className]);
   assert.deepEqual(parts(), [['attention', '2 need you', 'count-words'], ['yours', '1 waiting for you', 'count-words']], 'none for what works');
   assert.equal(page.tab.title, 'Sessions\n2 need you · 1 working · 1 waiting for you\n3 running · 9 sessions');
-  assert.equal(line.children[0].title, '2 need you. Show the next one in the list. Ctrl+Shift+J opens it');
+  assert.equal(line.children[0].title, '2 need you. Go to the next one (Ctrl+Shift+J)');
   const [first] = line.children;
   page.count();
   assert.equal(line.children[0], first, 'an unchanged one is not replaced under a click');
@@ -364,6 +364,27 @@ test('an alarm with no row gets one under "Not listed here", with its name when 
 
   ctx.dismissAlarm('0a1b2c3d-dead');
   assert.deepEqual(calls, [['exit', '0a1b2c3d-dead'], ['fault', 'f1']]);
+});
+
+test('a click on a count goes to the session, once for two clicks, and what has ended or broke is only shown', () => {
+  const handler = cut('public/sidebar-layout.js', "countLine?.addEventListener('click'", '// The Tab key can bring');
+  const done = [];
+  let onClick;
+  const row = (id) => ({ dataset: { sessionId: id }, click: () => done.push(`open ${id}`) });
+  let next = row('runs');
+  load(handler, { file: 'public/sidebar-layout.js', globals: {
+    JUMP: 'x', countLine: { addEventListener: (_type, fn) => { onClick = fn; } }, jumpToAlarm: (part) => { done.push(`show ${part}`); return next; }, ignoreHeldKey: () => done.push('held'),
+    activePtyIds: new Set(['runs', 'broke']), openSessions: new Map([['broke', { closed: true }], ['runs', {}]]),
+  } });
+  const click = (part, detail = 1) => { done.length = 0; onClick({ detail, target: { closest: () => (part ? { dataset: { part } } : null) } }); return [...done]; };
+  assert.deepEqual(click('yours'), ['show yours', 'open runs']);
+  assert.deepEqual(click('yours', 2), []);
+  assert.deepEqual(click('attention', 0), ['show attention', 'held', 'open runs']);
+  assert.deepEqual(click('shared'), ['show shared']);
+  assert.deepEqual(click(null), []);
+  for (const id of ['broke', 'ended']) { next = row(id); assert.deepEqual(click('error'), ['show error'], id); }
+  next = null;
+  assert.deepEqual(click('yours'), ['show yours']);
 });
 
 test('one that is pinned has its color there too, with the words for it', () => {

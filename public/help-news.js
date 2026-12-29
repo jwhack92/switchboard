@@ -31,7 +31,7 @@ const HELP_NEWS = [
     { id: 'update-at-start', group: 'safety', text: 'Get new versions by themselves: npm start installs a released one before Switchboard opens.', where: 'A copy that runs from a source folder. Settings, Updates and data: Install a new version at each start', show: 'setting:sv-check-updates-btn', also: 'upgrade automatic autoupdate git pull merge latest' },
   ] },
   { title: '28 December 2026, 12:30', entries: [
-    { id: 'waits-for-you', group: 'sessions', text: 'See which resting sessions wait for you: a yellow You on the card, and how many of them beside the gear.', where: 'The Sessions list, Active, with Descriptions by Haiku on. A click on the number goes to the next one', also: 'turn step count idle time decide' },
+    { id: 'waits-for-you', group: 'sessions', text: 'See which resting sessions wait for you: a yellow You on the card, and how many of them beside the gear.', where: 'The Sessions list, Active, with Descriptions by Haiku on. A click on the number opens the next one, and then it does not count any more', also: 'turn step idle time decide' },
   ] },
   { title: '27 December 2026, 23:30', entries: [
     { id: 'active-groups', group: 'sessions', text: 'See the sessions of one project together on top, under one header with + for a new one and the menu of the project.', where: 'The Sessions list, Active. Drag a header, or press the key on it, to move the whole project', key: 'list-move', also: 'group grouped box same folder headers cards order worktree' },

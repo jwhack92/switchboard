@@ -404,7 +404,8 @@ async function runChecks(run, out, results) {
     const COUNTED = `#sidebar-countline [data-part="yours"]`;
     await page.waitFor('You, for the turn is over and its next step is for the user', `${partOf(two, '.card-next .card-label')}.textContent === 'You' && document.querySelector(${q(COUNTED)})?.textContent === '1 waiting for you'`, 10000);
     await page.click(COUNTED, 'the count of those that wait');
-    await page.waitFor('the mark on the one it leads to', `document.getElementById('si-${two.id}').classList.contains('jumped')`, 5000);
+    await page.waitFor('that session on screen', `activeSessionId === ${q(two.id)} && isTerminalShown(${q(two.id)})`, 5000);
+    await page.waitFor('no count and no You any more, and the step still there', `!document.querySelector(${q(COUNTED)}) && ${partOf(two, '.card-next .card-label')}.textContent === 'Next' && ${partOf(two, '.card-next')}.getClientRects().length`, 5000);
     await away();
     const cutOff = await page.eval(`[...document.querySelectorAll('.card-row:not([hidden], .is-empty) .card-words')].filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)`);
     if (cutOff.length) throw new Error(`cut off, though the list has room: ${cutOff.join(' | ')}`);

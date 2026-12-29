@@ -152,7 +152,7 @@ function updateEdgeChips() {
   }
 }
 
-/** A chip goes to the nearest alarm past its edge; the count line to the next one after the last jump. */
+/** A chip goes to the nearest alarm past its edge; the count line to the next one after the last jump. Answers its row. */
 function jumpToAlarm(kind, edge) {
   SidebarMotion.flush();    // the count line counts a session whose row still waits
   const items = kind === 'shared' ? alarmItems(SHARED_ROWS, () => kind)
@@ -170,7 +170,7 @@ function jumpToAlarm(kind, edge) {
     const from = last && last.bottom > view.top && last.top < view.bottom ? last.top : view.top - 1;
     at = SidebarModel.nextAlarm(items, kind, from);
   }
-  if (at < 0) return;
+  if (at < 0) return null;
   const { row } = items[at];
   jumpedToId = row.id;
   for (const header of closedHeadersOver(row)) {
@@ -181,6 +181,7 @@ function jumpToAlarm(kind, edge) {
   row.scrollIntoView({ block: 'center' });
   updateEdgeChips();
   markJumped(row);
+  return row;
 }
 
 /** For a moment, so that the eye finds it. */
@@ -258,7 +259,17 @@ const keepKeyboard = (e) => {
 // Beside the gear and beside the search (index.html).
 const countLine = document.getElementById('sidebar-countline');
 for (const el of [sidebarList, countLine, document.getElementById('list-view-switch')]) el?.addEventListener('mousedown', keepKeyboard);
-countLine?.addEventListener('click', (e) => { const target = e.target.closest(JUMP); if (target) jumpToAlarm(target.dataset.part); });
+countLine?.addEventListener('click', (e) => {
+  const part = e.target.closest(JUMP)?.dataset.part;
+  if (!part || e.detail > 1) return;    // the second click of two would open the next one as well
+  const row = jumpToAlarm(part);
+  if (!row || part === 'shared') return;
+  // Who calls is opened. One that has ended or broke is only shown: a click on its row can start it again.
+  const id = row.dataset.sessionId;
+  if (!activePtyIds.has(id) || openSessions.get(id)?.closed) return;
+  if (!e.detail) ignoreHeldKey();    // held, Enter would go on into its terminal
+  row.click();
+});
 // The Tab key can bring one into view for which there is no room: then the first ones come back.
 countLine?.addEventListener('focusout', () => { countLine.scrollTop = 0; });
 sidebarList.addEventListener('click', (e) => {
