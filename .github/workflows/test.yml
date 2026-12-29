@@ -4,7 +4,7 @@ on:
   push:
     # Only the lines that others start from. Working branches are tested where they are
     # made: a run for each push of each was so much that GitHub switched the workflows off.
-    branches: [main, integ/features, integ/features-next]
+    branches: [check/undo-lock]
   pull_request:
     branches: [main]
 
@@ -25,10 +25,10 @@ jobs:
         # windows-2022 is pinned for the reason build.yml gives. It needs several times as long
         # as Linux for the tests that run git, so its files are split over three machines.
         include:
-          - { os: windows-2022, part: 1/3 }
-          - { os: windows-2022, part: 2/3 }
-          - { os: windows-2022, part: 3/3 }
-          - { os: ubuntu-latest, part: 1/1 }
+          - { os: windows-2022, part: 2/3, try: 1 }
+          - { os: windows-2022, part: 2/3, try: 2 }
+          - { os: windows-2022, part: 2/3, try: 3 }
+          - { os: windows-2022, part: 2/3, try: 4 }
 
     runs-on: ${{ matrix.os }}
     # In one part windows-2022 took 6.4 min on 2026-12-26 (db3c594b), and was not done after 15
@@ -104,6 +104,11 @@ jobs:
 
       # The totals as a notice on the run page: the public API serves notices
       # without a login, job logs only with one. Covers tap and spec output.
+      - name: Diagnosis
+        if: always()
+        shell: bash
+        run: echo "::notice title=Diagnosis::$(tr '\r\n' '  ' < "$RUNNER_TEMP/diag.log")"
+
       - name: Suite counts
         if: always()
         shell: bash
@@ -127,77 +132,3 @@ jobs:
             name != "" && n < 12 && NF { line = $0; gsub(/%/, "%25", line); gsub(/\r/, "", line); body = body line "%0A"; n++ }
             END { flush() }' | head -10
 
-  # The real app on a real screen (scripts/smoke), which the suite above cannot
-  # see. It does not block a merge for now: see how steady it is first.
-  smoke:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, ubuntu-latest]
-        # The second set takes half an hour in one piece.
-        part: [1/3, 2/3, 3/3]
-
-    runs-on: ${{ matrix.os }}
-    continue-on-error: true
-    timeout-minutes: 30
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - name: Installed packages of an earlier run
-        id: packages
-        uses: actions/cache/restore@v4
-        with:
-          path: node_modules
-          key: packages-1-${{ matrix.os }}-node24-${{ hashFiles('package-lock.json', 'package.json', 'scripts/postinstall.js') }}
-
-      - uses: actions/setup-python@v5
-        if: steps.packages.outputs.cache-hit != 'true'
-        with:
-          python-version: '3.12'
-
-      - name: Install setuptools (node-gyp distutils fix)
-        if: steps.packages.outputs.cache-hit != 'true'
-        run: python -m pip install setuptools
-
-      - name: Install dependencies
-        if: steps.packages.outputs.cache-hit != 'true'
-        env:
-          JOBS: max # node-gyp compiles with all processors
-        run: npm ci
-
-      - name: Smoke check
-        shell: bash
-        # The first set runs beside the first part of the second one, each with folders, an app and a screen of its own.
-        run: |
-          npm run bundle:codemirror
-          one() { ${{ runner.os == 'Linux' && 'xvfb-run -a -n "$1"' || '' }} node scripts/smoke/run.js "${@:2}"; }
-          touch first.log
-          first=
-          if [ "${{ matrix.part }}" = 1/3 ]; then one 100 --out smoke-output/first > first.log 2>&1 & first=$!; fi
-          failed=0
-          one 200 --second --part "${{ matrix.part }}" --out smoke-output/second > second.log 2>&1 || failed=1
-          if [ -n "$first" ]; then wait $first || failed=1; fi
-          cat first.log second.log
-          exit $failed
-
-      # One notice with all the lines, because a step may only make ten. What
-      # failed comes first: GitHub cuts a notice after 4096 characters.
-      - name: Smoke results
-        if: always()
-        shell: bash
-        run: |
-          c=$({ grep -hE '^(FAIL|NOTE) |checks passed' first.log second.log; grep -hE '^PASS ' first.log second.log; } | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
-          echo "::notice title=Smoke (${{ matrix.os }}, ${{ matrix.part }})::${c:-no result lines found}"
-
-      - name: Keep the screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-${{ matrix.os }}-${{ strategy.job-index }}
-          path: smoke-output
-          retention-days: 5

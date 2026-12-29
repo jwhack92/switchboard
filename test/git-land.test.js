@@ -834,8 +834,13 @@ test('Undo looks at the files after it has waited for another git, and at the fo
   fs.renameSync(`${index}-before`, index);
   gitIn(repo, 'checkout', '--', 'a.txt');
   write(repo, '.git/index.lock', '');
-  setTimeout(() => { fs.renameSync(`${index}-staged`, index); write(repo, 'a.txt', 'later\n'); fs.rmSync(`${index}.lock`); }, 700);
-  await assert.rejects(land.undo(repo, undo), /1 file is not committed in its folder: a\.txt/);
+  const t0 = Date.now(), diag = [];
+  const step = (name, fn) => { try { fn(); diag.push(`${Date.now() - t0} ${name} ok`); } catch (err) { diag.push(`${Date.now() - t0} ${name} ${err.code} ${err.message.slice(0, 80)}`); throw err; } };
+  setTimeout(() => { step('rename', () => fs.renameSync(`${index}-staged`, index)); step('write', () => write(repo, 'a.txt', 'later\n')); step('rm', () => fs.rmSync(`${index}.lock`)); }, 700);
+  const seen = await land.undo(repo, undo).then(() => 'undone', (err) => err.message.slice(0, 60));
+  diag.push(`${Date.now() - t0} undo: ${seen}; lock ${fs.existsSync(`${index}.lock`)}`);
+  fs.appendFileSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'diag.log'), `${diag.join(' / ')}\n`);
+  assert.match(seen, /1 file is not committed in its folder: a\.txt/);
   assert.deepEqual([gitIn(repo, 'show', ':a.txt'), read(repo, 'a.txt'), head('main')], ['staged', 'later\n', is]);
   gitIn(repo, 'reset', '-q', '--hard');
   before('-v', () => gitIn(repo, 'worktree', 'add', '-q', '--force', at('second'), 'main')); // "ls-files -v"
