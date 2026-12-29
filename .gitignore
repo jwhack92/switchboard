@@ -16,3 +16,4 @@ dev-app-update.yml
 *.bak
 # Built by scripts/build-launcher.ps1 — regenerate rather than commit
 scripts/Switchboard.exe
+scripts/Switchboard.exe.*.tmp/

@@ -16,10 +16,10 @@
 // is looked for when a window comes to the front, not in between, and one window
 // says so once. Nothing restarts by itself.
 //
-// In a source folder "npm start" looks for a released version before the app starts
-// (scripts/update-at-start.js). What came of it is in a note, which one window shows
-// once; the setting that turns it off is a file beside it, since that script has no
-// database.
+// In a source folder "npm start" and the icon on the taskbar look for a released
+// version before the app starts (scripts/update-at-start.js). What came of it is in
+// a note, which one window shows once; the setting that turns it off is a file beside
+// it, since that script has no database.
 
 const { promises: fsp, readFileSync, statSync } = require('fs');
 const os = require('os');

@@ -10,6 +10,8 @@
   Compiled with the C# compiler that ships with the .NET Framework in every
   Windows install, so there is nothing to install first.
 
+  Once is enough: when launcher.cs changes, the app makes the exe anew (launcher-exe.js).
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\build-launcher.ps1
   powershell -ExecutionPolicy Bypass -File scripts\build-launcher.ps1 -Uninstall
@@ -25,6 +27,7 @@ $scripts = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo    = Split-Path -Parent $scripts
 $exe     = Join-Path $scripts 'Switchboard.exe'
 $src     = Join-Path $scripts 'launcher.cs'
+$options = Join-Path $scripts 'launcher.rsp'
 $icon    = Join-Path $repo 'build\icon.ico'
 $name    = 'Switchboard'
 
@@ -47,7 +50,7 @@ if (-not (Test-Path $icon)) { throw "icon not found: $icon" }
 $needsBuild = $Force -or -not (Test-Path $exe)
 if (-not $needsBuild) {
     $t = (Get-Item $exe).LastWriteTime
-    $needsBuild = ($t -lt (Get-Item $src).LastWriteTime) -or ($t -lt (Get-Item $icon).LastWriteTime)
+    $needsBuild = @($src, $options, $icon | Where-Object { $t -lt (Get-Item $_).LastWriteTime }).Count -gt 0
 }
 
 if ($needsBuild) {
@@ -59,9 +62,8 @@ if ($needsBuild) {
     }
     if (-not $csc) { throw "no C# compiler found under C:\Windows\Microsoft.NET" }
 
-    # /target:winexe → never allocates a console
-    & $csc /nologo /target:winexe /optimize+ /win32icon:"$icon" `
-           /r:System.Windows.Forms.dll /out:"$exe" "$src"
+    Push-Location $scripts   # the names in launcher.rsp count from here
+    try { & $csc /out:"$exe" '@launcher.rsp' } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "compile failed ($LASTEXITCODE)" }
     Write-Host "built $exe ($((Get-Item $exe).Length) bytes)"
 } else {

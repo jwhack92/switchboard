@@ -21,6 +21,8 @@ npm install        # also builds the native modules for Electron
 npm start          # installs a released version if there is one, and starts the app
 ```
 
+On Windows, `scripts/build-launcher.ps1` makes an icon for the taskbar that does what `npm start` does.
+
 It needs macOS 13 or later on a Mac, Node.js 22.12+, npm 11.16+ (it comes with Node.js 24.18; an older one compiles better-sqlite3 and may fail) and the build tools for native modules:
 
 - **macOS**: Xcode Command Line Tools (`xcode-select --install`)

@@ -216,7 +216,7 @@ test('nothing is changed under an app that runs', async (t) => {
     assert.equal((await h.run()).kind, 'running');
     assert.equal(gitIn(h.app, 'rev-parse', 'origin/integ/features'), h.first, 'nor was anything fetched');
   } finally { await letGo(); }
-  assert.deepEqual(h.said, []);
+  assert.ok(h.said.length && h.said.every((line) => /still open.*close all of its windows/.test(line)), 'who typed it hears why nothing came');
   untouched(h);
   assert.equal((await h.run()).kind, 'updated');
 });
@@ -493,6 +493,33 @@ test('what somebody writes while files are put back stays', { skip: !WINDOWS && 
   try { note = await h.run(); } finally { t.mock.restoreAll(); await letGo(); }
   assert.deepEqual([isSaved, note.kind], [true, 'failed']);
   assert.deepEqual([read(h.app, 'public/x.js'), read(h.app, 'main.js'), h.status()], ['mine\n', 'one\n', 'M public/x.js']);
+});
+
+test('the note is written before the journal goes: after that launcher.cs may end this program', async (t) => {
+  const h = make(t, { files: { '.gitattributes': 'bad.txt filter=bad\n' } });
+  const seen = [];
+  const remove = fs.rmSync;
+  t.mock.method(fs, 'rmSync', (file, options) => {
+    if (String(file).endsWith('switchboard-update.json') && fs.existsSync(file)) seen.push(h.note()?.kind);
+    remove(file, options);
+  });
+  const writeJournal = (more) => put(h.app, { '.git/switchboard-update.json': json({ newFolders: [], atMs: 0, ...more }) });
+
+  const next = h.release({ 'main.js': 'two\n' });
+  assert.equal((await h.run()).kind, 'updated');
+  remove(path.join(h.data, 'update-note.json'));
+  writeJournal({ from: h.first, to: next }); // the start before was ended after its merge
+  await h.run();
+  assert.deepEqual(seen, ['updated', 'updated']);
+
+  configure(h.app, { 'filter.bad.clean': 'cat', 'filter.bad.smudge': 'false', 'filter.bad.required': 'true' });
+  h.release({ 'bad.txt': 'bad\n' });
+  assert.equal((await h.run()).kind, 'failed');
+
+  const write = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => { write(from, to); if (to.endsWith('switchboard-update.json')) put(h.app, { 'bad.txt': 'mine\n' }); });
+  assert.equal((await h.run()).kind, 'changed');
+  assert.deepEqual(seen, ['updated', 'updated', 'failed', 'changed']);
 });
 
 test('why Git did not begin', () => {

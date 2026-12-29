@@ -195,7 +195,8 @@ async function checkBarRoom({ page, picture }) {
         await page.eval(`smokeRoom.set(${JSON.stringify({ ...how, line })})`);
         const { here, tab } = await page.eval('smokeRoom.reached()');
         if (here.join() !== tab.join()) throw new Error(`at ${width} and ${scale * 100} percent, ${line}: there are ${here}, and Tab finds ${tab}`);
-        const { found } = await page.eval('smokeRoom.wrong()');
+        // Set once more: main can have sent the memory of the sessions meanwhile, which is another number.
+        const { found } = await page.eval(`smokeRoom.set(${JSON.stringify({ ...how, line })}); smokeRoom.wrong()`);
         if (found.length) throw new Error(`at ${width} and ${scale * 100} percent, ${line}: ${found.join('; ')}`);
       }
     }

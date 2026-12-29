@@ -1,0 +1,9 @@
+# What the C# compiler is told for Switchboard.exe, by build-launcher.ps1 and by launcher-exe.js.
+# They put /out before it. The names count from this folder.
+/nologo
+# It never has a console.
+/target:winexe
+/optimize+
+/win32icon:..\build\icon.ico
+/r:System.Windows.Forms.dll
+launcher.cs

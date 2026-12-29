@@ -105,7 +105,7 @@
 
     // --- Updates and data ---
     { id: 'sv-check-updates-btn', group: 'help', kind: 'button', button: 'Check for updates', only: 'global', label: 'Version', late: 'sv-program', words: 'updates upgrade release about autoupdate new latest' },
-    { id: 'sv-update-at-start', key: 'updateAtStart', group: 'help', source: true, kind: 'toggle', only: 'global', label: 'Install a new version at each start', help: 'With npm start. A file of yours is never written over.', words: 'updates upgrade release automatic autoupdate git pull merge latest' },
+    { id: 'sv-update-at-start', key: 'updateAtStart', group: 'help', source: true, kind: 'toggle', only: 'global', label: 'Install a new version at each start', help: 'With npm start and the icon on the taskbar. A file of yours is never written over.', words: 'updates upgrade release automatic autoupdate git pull merge latest' },
     { id: 'sv-carry-export', group: 'help', kind: 'button', button: 'Export…', helpId: 'sv-carry-export-text', only: 'global', label: 'Export to a file', help: 'Settings, keys, prompts and scheduled tasks, for another computer.', words: 'backup save sync transfer move laptop second copy share groups' },
     { id: 'sv-carry-import', group: 'help', kind: 'button', button: 'Import…', helpId: 'sv-carry-import-text', only: 'global', label: 'Import from a file', help: 'You see what is different first, and tick what you want.', words: 'restore load sync transfer move laptop second copy another computer' },
     { id: 'sv-carry-undo', group: 'help', more: true, kind: 'button', button: 'Undo', helpId: 'sv-carry-undo-text', only: 'global', label: 'Undo the last import', help: 'There is no import to undo.', words: 'revert back restore before' },
