@@ -362,7 +362,7 @@ async function updateAtStart({ root: folder = path.join(__dirname, '..'), env = 
   const isOff = isTurnedOff(dataDir);
   if (isOff && !lstat(journal)) return { kind: 'off' };
   const isRunningNow = () => isRunning(userDataFolder({ root, env, platform, home }), platform) || isUsualHere({ root, env, platform, home });
-  if (isRunningNow()) return { kind: 'running' };
+  if (isRunningNow()) return sayRunning(say);
   const git = gitIn({ root, env, platform });
   if (!git) return { kind: 'no-git' };
   const letGo = await takeTurn(gitDir, limits.turn);
@@ -382,6 +382,12 @@ function tell({ dataDir, say }, note, line) {
     writeWhole(path.join(dataDir, 'update-note.json'), `${JSON.stringify(note)}\n`);
   } catch { /* it was said here */ }
   return note;
+}
+
+/** The start that follows only brings a window to the front, and that looks as if all had been done. */
+function sayRunning(say) {
+  say('Switchboard is still open, so no new version was looked for. To get one: close all of its windows, also those on other screens, and start it again.');
+  return { kind: 'running' };
 }
 
 const sayUpdated = (here, { from, to }) => tell(here, { from, to, detail: '', kind: 'updated' }, `Switchboard was updated from ${short(from)} to ${short(to)}.`);
@@ -450,7 +456,7 @@ async function install(here) {
   if (packagesDiffer(blobs)) {
     return tell(here, { ...done, detail: release, kind: 'packages' }, `A new version of Switchboard is ready and needs other packages. To install it: git merge --ff-only ${release}, npm install, npm start`);
   }
-  if (isRunningNow()) return { kind: 'running' }; // opened with its icon meanwhile
+  if (isRunningNow()) return sayRunning(say); // opened with its icon meanwhile
 
   const doing = { ...done, newFolders: missingFolders(root, files), atMs: Date.now() };
   const write = (more) => writeWhole(journal, `${JSON.stringify(Object.assign(doing, more))}\n`);

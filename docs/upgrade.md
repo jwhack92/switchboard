@@ -8,7 +8,7 @@ For a Switchboard that runs from a source folder. It was tried from `b5bfedf` to
 
 The version that is there starts, and nothing is changed, when
 
-- Switchboard runs already, or there is no network and nothing new was fetched before,
+- Switchboard runs already (one window that is still open is enough), or there is no network and nothing new was fetched before,
 - the folder is a worktree made with `git worktree`, or no branch is checked out,
 - the branch has commits of its own,
 - a file of Switchboard was changed here, if only in the ends of its lines, or a file of yours has the name of a new one,

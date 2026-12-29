@@ -216,7 +216,7 @@ test('nothing is changed under an app that runs', async (t) => {
     assert.equal((await h.run()).kind, 'running');
     assert.equal(gitIn(h.app, 'rev-parse', 'origin/integ/features'), h.first, 'nor was anything fetched');
   } finally { await letGo(); }
-  assert.deepEqual(h.said, []);
+  assert.ok(h.said.length && h.said.every((line) => /still open.*close all of its windows/.test(line)), 'who typed it hears why nothing came');
   untouched(h);
   assert.equal((await h.run()).kind, 'updated');
 });
